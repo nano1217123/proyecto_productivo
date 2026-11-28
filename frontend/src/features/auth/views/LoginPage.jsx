@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuthForm } from "../hooks/useAuthForm";
 import { useAuth } from "../context/AuthContext";
+import { dashboardReturnTo } from "../returnTo.js";
 
 function LoginForm() {
   const [mostrarPassword, setMostrarPassword] = useState(false);
@@ -15,9 +16,9 @@ function LoginForm() {
   const gym = searchParams.get("gym");
   const { sede } = useSedes();
   const nombreSede = gym ? sede(gym)?.nombre : null;
-  const destination = gym
+  const destination = dashboardReturnTo(searchParams.get("returnTo")) || (gym
     ? `/dashboard?gym=${encodeURIComponent(gym)}`
-    : "/dashboard";
+    : "/dashboard");
 
   const { email, setEmail, password, setPassword, error, setError, submitting, handleLogin } = useAuthForm(destination, gym);
 
@@ -81,7 +82,7 @@ function LoginForm() {
             <Link href={`/forgot-password${recuperacion.size ? "?" + recuperacion : ""}`} className="inline-block mt-2 text-[12.5px] font-semibold text-[#b56cff] no-underline hover:underline">¿Olvidaste tu contraseña?</Link>
           </div>
 
-          <button className="w-full mt-1.5 p-3 border-0 rounded-[10px] bg-[#b56cff] text-[#10110f] text-sm font-extrabold cursor-pointer shadow-[0_10px_20px_rgba(181,108,255,0.15)] transition hover:bg-[#d7adff] hover:-translate-y-px disabled:opacity-60 disabled:cursor-not-allowed" type="submit" disabled={submitting}>
+          <button className="w-full mt-1.5 p-3 border-0 rounded-[10px] bg-[#b56cff] text-[#10110f] text-sm font-extrabold cursor-pointer shadow-[0_10px_20px_rgba(181,108,255,0.15)] transition hover:bg-[#d7adff] hover:-translate-y-px disabled:opacity-60 disabled:cursor-not-allowed" type="submit" aria-busy={submitting} disabled={submitting}>
             {submitting ? "Ingresando..." : "Iniciar sesión"}
           </button>
         </form>
