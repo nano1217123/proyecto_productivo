@@ -13,12 +13,12 @@ test("limita los reportes y las sedes del Centro según el perfil", () => {
   const catalogo = [{ slug: "propia" }, { slug: "ajena" }];
   for (const tipo_usuario of ["cliente", "usuario_particular"]) {
     assert.deepEqual(accesoReportes({ tipo_usuario, sedes_administradas: ["ajena"] }, catalogo),
-      { personales: true, resenas: false, consolidado: false, sedes: [] });
+      { personales: true, resenas: false, consolidado: false, simulacionPagos: false, sedes: [] });
   }
   assert.deepEqual(accesoReportes({ tipo_usuario: "admin", sedes_administradas: ["propia"] }, catalogo),
-    { personales: true, resenas: true, consolidado: false, sedes: ["propia"] });
+    { personales: true, resenas: true, consolidado: false, simulacionPagos: false, sedes: ["propia"] });
   assert.deepEqual(accesoReportes({ tipo_usuario: "super_admin" }, catalogo),
-    { personales: true, resenas: true, consolidado: true, sedes: ["propia", "ajena"] });
+    { personales: true, resenas: true, consolidado: true, simulacionPagos: true, sedes: ["propia", "ajena"] });
   assert.equal(accesoReportes(null, catalogo).personales, false);
 });
 

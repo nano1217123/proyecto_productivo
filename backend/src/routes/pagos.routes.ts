@@ -105,9 +105,23 @@ export function createPagosRouter({
     controller.webhookWompi
   );
 
-  // El resto de rutas requieren sesión y un rol pagador (admin o
-  // usuario_particular). cliente y super_admin reciben 403.
+  // El resto de rutas requieren sesión.
   router.use(auth);
+
+  // «Simulación de pagos» (tarjeta de Reportes): solo super_admin, y solo con
+  // PAGOS_SIMULACION=true, base aislada y Sandbox (el servicio responde 404
+  // si está deshabilitada). admin, usuario_particular y cliente reciben 403.
+  router.get("/simulacion", roles("super_admin"), controller.estadoSimulacion);
+  router.post(
+    "/simulacion/aprobar",
+    roles("super_admin"),
+    simulationLimiter,
+    validateSimularPago,
+    controller.simularPagoAprobado
+  );
+
+  // Pagos reales: rol pagador (admin o usuario_particular). cliente y
+  // super_admin reciben 403.
   router.use(roles(...ROLES_PAGADORES));
 
   router.get("/opciones", controller.listarOpciones);
@@ -131,17 +145,6 @@ export function createPagosRouter({
     limiter,
     validateIniciarPago,
     controller.iniciarCheckoutWompi
-  );
-
-  // «Simular pago aprobado»: solo admin de sede y solo con
-  // PAGOS_SIMULACION=true fuera de producción (el servicio responde 404 si
-  // está desactivada).
-  router.post(
-    "/simulacion/aprobar",
-    roles("admin"),
-    simulationLimiter,
-    validateSimularPago,
-    controller.simularPagoAprobado
   );
 
   return router;

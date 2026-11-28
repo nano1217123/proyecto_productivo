@@ -39,28 +39,33 @@ test("con NODE_ENV=production y PAGOS_SIMULACION=true la configuración de pagos
   assert.match(compartida.stderr, /PAGOS_SIMULACION=true ignorado: la base ep-late-union-b576nhwr-pooler\S* es compartida/);
 });
 
-test("el servicio rechaza la simulación desactivada, otros roles y sedes ajenas", async () => {
+test("el servicio solo deja simular a super_admin, con la simulación activada y una sede del catálogo", async () => {
   const { createPagosService } = await import("../src/service/pagos.service.js");
   const { wompiConfig } = await import("../src/config/wompi.js");
   const llamadas: string[] = [];
   const repo = new Proxy({}, {
     get: (_t, nombre: string) => async (...args: unknown[]) => {
       llamadas.push(nombre);
-      if (nombre === "administraSede") return args[1] === "sede-propia";
+      if (nombre === "administraSede") return true; // un admin con la sede asignada tampoco puede
       return null;
     },
   }) as never;
+  const sede = { gymSlug: "jj-poblado", referencia: null };
   const apagada = createPagosService(repo, { ...wompiConfig, simulacionHabilitada: false });
-  await assert.rejects(apagada.simularPagoAprobado("u", "admin", { gymSlug: "sede-propia", referencia: null }), { statusCode: 404 });
-  assert.equal(apagada.simulacionDisponible("admin"), false);
+  await assert.rejects(apagada.simularPagoAprobado("u", "super_admin", sede), { statusCode: 404 });
+  await assert.rejects(apagada.estadoSimulacion("super_admin"), { statusCode: 404 });
+  assert.equal(apagada.simulacionDisponible("super_admin"), false);
 
   const activa = createPagosService(repo, { ...wompiConfig, simulacionHabilitada: true });
-  assert.equal(activa.simulacionDisponible("admin"), true);
-  assert.equal(activa.simulacionDisponible("usuario_particular"), false);
-  await assert.rejects(activa.simularPagoAprobado("u", "usuario_particular", { gymSlug: "sede-propia", referencia: null }), { statusCode: 403 });
-  await assert.rejects(activa.simularPagoAprobado("u", "cliente", { gymSlug: "sede-propia", referencia: null }), { statusCode: 403 });
-  await assert.rejects(activa.simularPagoAprobado("u", "admin", { gymSlug: "sede-ajena", referencia: null }), { statusCode: 403 });
-  await assert.rejects(activa.simularPagoAprobado("u", "admin", { gymSlug: null, referencia: "sim-no-existe" }), { statusCode: 404 });
+  assert.equal(activa.simulacionDisponible("super_admin"), true);
+  for (const rol of ["admin", "usuario_particular", "cliente", "admin_gimnasio"] as const) {
+    assert.equal(activa.simulacionDisponible(rol), false, rol);
+    await assert.rejects(activa.simularPagoAprobado("u", rol, sede), { statusCode: 403 }, rol);
+    await assert.rejects(activa.simularPagoAprobado("u", rol, { gymSlug: null, referencia: "sim-x" }), { statusCode: 403 }, rol);
+    await assert.rejects(activa.estadoSimulacion(rol), { statusCode: 403 }, rol);
+  }
+  await assert.rejects(activa.simularPagoAprobado("u", "super_admin", { gymSlug: "sede-inexistente", referencia: null }), { statusCode: 404, message: "La sede no existe." });
+  await assert.rejects(activa.simularPagoAprobado("u", "super_admin", { gymSlug: null, referencia: "sim-no-existe" }), { statusCode: 404 });
   assert.ok(!llamadas.includes("crearIntento"), "ningún rechazo crea un intento");
   assert.ok(!llamadas.includes("aplicarEstadoWompi"), "ningún rechazo aprueba nada");
 });

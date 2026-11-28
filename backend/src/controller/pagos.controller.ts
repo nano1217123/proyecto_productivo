@@ -19,17 +19,22 @@ export function createPagosController(service: PagosService = pagosService) {
       if (!req.userRole) throw new AppError(403, "No se pudo verificar tu rol.");
 
       const opciones = await service.listarOpciones(req.userId, req.userRole);
-      // `simulacion` solo aparece cuando el panel puede ofrecer
-      // «Simular pago aprobado» (PAGOS_SIMULACION=true, fuera de producción).
-      return res.status(200).json({
-        opciones,
-        ...(service.simulacionDisponible(req.userRole) ? { simulacion: true } : {}),
-      });
+      return res.status(200).json({ opciones });
+    }) satisfies RequestHandler,
+
+    // GET /api/pagos/simulacion  (solo super_admin, desarrollo o ensayo)
+    // Sedes del catálogo con su vigencia, para la tarjeta «Simulación de
+    // pagos» de Reportes. 404 si la simulación está deshabilitada.
+    estadoSimulacion: asyncHandler(async (req, res) => {
+      if (!req.userRole) throw new AppError(403, "No se pudo verificar tu rol.");
+      const resultado = await service.estadoSimulacion(req.userRole);
+      res.set("Cache-Control", "no-store");
+      return res.status(200).json(resultado);
     }) satisfies RequestHandler,
 
     // POST /api/pagos/simulacion/aprobar  { gymSlug } | { referencia }
-    // Solo desarrollo o ensayo: aprueba un pago de prueba de una sede propia
-    // con la misma lógica que un pago aprobado por Wompi.
+    // Solo super_admin, desarrollo o ensayo: aprueba un pago de prueba de una
+    // sede del catálogo con la misma lógica que un pago aprobado por Wompi.
     simularPagoAprobado: asyncHandler(async (req, res) => {
       if (!req.userId) throw new AppError(401, "No autorizado.");
       if (!req.userRole) throw new AppError(403, "No se pudo verificar tu rol.");

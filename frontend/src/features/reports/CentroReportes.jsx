@@ -7,6 +7,7 @@ import { useSedes } from "@/src/features/sedes/hooks/useSedes";
 import ReportesPersonales from "@/src/features/training/components/ReportesPersonales";
 import ReviewsReportTab from "@/src/features/reviews/components/ReviewsReportTab";
 import { accesoReportes } from "./reportAccess.js";
+import SimulacionPagos from "./SimulacionPagos.jsx";
 
 function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   const { sedes, nombreSede, error } = useSedes();
@@ -51,6 +52,7 @@ export default function CentroReportes({ gym }) {
             {permisos.resenas && <div className="grid gap-5" key={profile.idusuario + ":" + profile.tipo_usuario}>
               <ReportePorSede perfil={profile} desdePanel={gym} />
               <ReportePorSede perfil={profile} desdePanel={gym} membresias />
+              {permisos.simulacionPagos && <SimulacionPagos />}
             </div>}
           </>}
       </div>

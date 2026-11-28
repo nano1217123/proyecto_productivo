@@ -210,6 +210,13 @@ export interface SimularPagoInput {
   referencia: string | null;
 }
 
+// Sede del catálogo con su vigencia, para la tarjeta de simulación.
+export interface SedeSimulacion {
+  gym_slug: string;
+  nombre: string;
+  suscripcion: Omit<SuscripcionSedeOutput, "periodo_pago">;
+}
+
 // Resultado de «Simular pago aprobado»: aplicado (concedió vigencia) o
 // duplicado (esa referencia ya estaba aprobada; no suma otro mes).
 export interface ResultadoSimulacionPago {

@@ -93,11 +93,11 @@ const MONTO_SEDE = 150_00 * 4000; // 150 USD × 4000 = 60.000.000 centavos = $60
 const MONTO_PARTICULAR = 10_00 * 4000;
 const cuentas = {
   adminP: randomUUID(), adminP2: randomUUID(), adminL: randomUUID(), adminB: randomUUID(),
-  particular: randomUUID(), cliente: randomUUID(),
+  particular: randomUUID(), cliente: randomUUID(), superAdmin: randomUUID(),
 };
 type Cuenta = keyof typeof cuentas;
 const roles: Record<Cuenta, string> = {
-  adminP: "admin", adminP2: "admin", adminL: "admin", adminB: "admin", particular: "usuario_particular", cliente: "cliente",
+  adminP: "admin", adminP2: "admin", adminL: "admin", adminB: "admin", particular: "usuario_particular", cliente: "cliente", superAdmin: "super_admin",
 };
 const co = (local: string) => new Date(`${local}-05:00`);
 const AHORA = Date.now();
@@ -456,18 +456,26 @@ test("el flujo del usuario particular no cambia", async () => {
   assert.equal(await prisma.suscripcionSedePeriodo.count(), antes);
 });
 
-test("simular pago aprobado: misma lógica que Wompi y reprocesar la referencia no suma otro mes", async () => {
-  const simular = (cuenta: Cuenta, body: unknown) => api("POST", "/pagos/simulacion/aprobar", cuenta, body);
-  const opcionesL = await esperar(200, api("GET", "/pagos/opciones", "adminL"), "opciones L");
-  assert.equal(opcionesL.simulacion, true, "el panel del admin puede ofrecer el botón");
-  assert.equal("simulacion" in (await esperar(200, api("GET", "/pagos/opciones", "particular"), "opciones particular")), false);
+test("simular pago aprobado (solo super_admin): misma lógica que Wompi y reprocesar la referencia no suma otro mes", async () => {
+  const simular = (cuenta: Cuenta | null, body: unknown) => api("POST", "/pagos/simulacion/aprobar", cuenta, body);
+  // El panel de pagos ya no anuncia la simulación a nadie.
+  for (const cuenta of ["adminL", "particular"] as const) {
+    assert.equal("simulacion" in (await esperar(200, api("GET", "/pagos/opciones", cuenta), `opciones ${cuenta}`)), false);
+  }
+  // Estado para la tarjeta de Reportes: todas las sedes del catálogo.
+  const estado = await esperar(200, api("GET", "/pagos/simulacion", "superAdmin"), "estado de la simulación");
+  assert.deepEqual(estado.sedes.map((s: { gym_slug: string }) => s.gym_slug), [SEDE_P, SEDE_L, SEDE_B]);
+  assert.equal(iso(estado.sedes.find((s: { gym_slug: string }) => s.gym_slug === SEDE_L).suscripcion.vigente_hasta), iso(await vigencia(SEDE_L)));
+  for (const cuenta of ["adminL", "particular", "cliente"] as const) {
+    await esperar(403, api("GET", "/pagos/simulacion", cuenta), `estado como ${cuenta}`);
+  }
 
   const sede = await prisma.suscripcionSede.findUniqueOrThrow({ where: { gymSlug: SEDE_L } });
-  const antes = sede.vigenteHasta!;
-  const esperado = sumarMesCalendario(antes, sede.diaCorte!);
+  const esperado = sumarMesCalendario(sede.vigenteHasta!, sede.diaCorte!);
+  const otrasAntes = [iso(await vigencia(SEDE_P)), iso(await vigencia(SEDE_B))];
 
-  // Pago simulado nuevo.
-  const primero = await esperar(200, simular("adminL", { gymSlug: SEDE_L }), "simular");
+  // Pago simulado nuevo por el super_admin.
+  const primero = await esperar(200, simular("superAdmin", { gymSlug: SEDE_L }), "simular");
   assert.equal(primero.resultado, "aplicado");
   const ref = primero.pago.referencia as string;
   assert.match(ref, /^sim-jjgym-/);
@@ -475,38 +483,43 @@ test("simular pago aprobado: misma lógica que Wompi y reprocesar la referencia 
   assert.deepEqual([primero.pago.suscripcion.estado, iso(primero.pago.suscripcion.vigente_hasta), primero.pago.suscripcion.periodo_pago.tipo],
     ["activa", iso(esperado), "renovacion"]);
   const fila = await pagoDb(ref);
-  assert.deepEqual([fila.proveedor, fila.ambiente, fila.estado], ["simulacion", "test", "APROBADO"]);
+  assert.deepEqual([fila.proveedor, fila.ambiente, fila.estado, fila.usuarioId], ["simulacion", "test", "APROBADO", cuentas.superAdmin]);
   assert.match(fila.wompiTransaccionId!, /^sim-/);
+  assert.deepEqual([iso(await vigencia(SEDE_P)), iso(await vigencia(SEDE_B))], otrasAntes, "solo cambia la sede elegida");
 
   // Reprocesar la misma referencia: una vez y tres a la vez.
-  const repetido = await esperar(200, simular("adminL", { referencia: ref }), "reprocesar");
+  const repetido = await esperar(200, simular("superAdmin", { referencia: ref }), "reprocesar");
   assert.equal(repetido.resultado, "duplicado");
-  const concurrentes = await Promise.all([1, 2, 3].map(() => simular("adminL", { referencia: ref })));
+  const concurrentes = await Promise.all([1, 2, 3].map(() => simular("superAdmin", { referencia: ref })));
   assert.deepEqual(concurrentes.map((r) => [r.status, r.body.resultado]), [[200, "duplicado"], [200, "duplicado"], [200, "duplicado"]]);
   assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pagoId: fila.id } }), 1);
   assert.equal(iso(await vigencia(SEDE_L)), iso(esperado), "reprocesar no añade otro mes");
   assert.equal((await pagoDb(ref)).wompiTransaccionId, fila.wompiTransaccionId);
 
-  // Un pago simulado no admite transacciones de Wompi ni se concilia.
-  const deWompi = transaccion(ref, "APPROVED", new Date(AHORA));
-  await esperar(409, webhook(deWompi), "webhook sobre un pago simulado");
-  assert.equal((await esperar(200, api("POST", "/pagos/conciliar", "adminL", { referencia: ref }), "conciliar simulado")).conciliacion, "no_necesaria");
+  // Un pago simulado no admite transacciones de Wompi.
+  await esperar(409, webhook(transaccion(ref, "APPROVED", new Date(AHORA))), "webhook sobre un pago simulado");
   assert.equal(iso(await vigencia(SEDE_L)), iso(esperado));
 
-  // Permisos y validación.
-  await esperar(403, simular("adminP", { gymSlug: SEDE_L }), "sede ajena");
-  await esperar(404, simular("adminP", { referencia: ref }), "reprocesar un pago de otra sede");
+  // Otros roles, aunque llamen directamente al endpoint (con su propia sede o un pago existente).
+  await esperar(403, simular("adminL", { gymSlug: SEDE_L }), "admin con su sede");
+  await esperar(403, simular("adminL", { referencia: ref }), "admin reprocesando");
   await esperar(403, simular("particular", { gymSlug: SEDE_L }), "particular");
-  await esperar(401, simular(null as unknown as Cuenta, { gymSlug: SEDE_L }), "sin sesión");
+  await esperar(403, simular("cliente", { gymSlug: SEDE_L }), "cliente");
+  await esperar(401, simular(null, { gymSlug: SEDE_L }), "sin sesión");
+  assert.equal(iso(await vigencia(SEDE_L)), iso(esperado), "ningún rechazo cambia la vigencia");
+
+  // Validación de la sede y del cuerpo.
+  const noExiste = await simular("superAdmin", { gymSlug: "sede-inexistente" });
+  assert.deepEqual([noExiste.status, noExiste.body.message], [404, "La sede no existe."]);
   const { pago: real } = await checkout("adminL", SEDE_L);
-  await esperar(404, simular("adminL", { referencia: real.referencia }), "un intento real de Wompi no se simula");
-  await esperar(400, simular("adminL", { gymSlug: SEDE_L, referencia: ref }), "los dos campos");
-  await esperar(400, simular("adminL", {}), "sin campos");
-  await esperar(400, simular("adminL", { gymSlug: SEDE_L, montoEnCentavos: 1 }), "campos extra");
+  await esperar(404, simular("superAdmin", { referencia: real.referencia }), "un intento real de Wompi no se simula");
+  await esperar(400, simular("superAdmin", { gymSlug: SEDE_L, referencia: ref }), "los dos campos");
+  await esperar(400, simular("superAdmin", {}), "sin campos");
+  await esperar(400, simular("superAdmin", { gymSlug: SEDE_L, montoEnCentavos: 1 }), "campos extra");
   assert.equal((await pagoDb(real.referencia)).estado, "PENDIENTE", "el intento real no cambia");
 
   // Dos pagos simulados distintos a la vez: dos meses encadenados.
-  const dobles = await Promise.all([simular("adminL", { gymSlug: SEDE_L }), simular("adminL", { gymSlug: SEDE_L })]);
+  const dobles = await Promise.all([simular("superAdmin", { gymSlug: SEDE_L }), simular("superAdmin", { gymSlug: SEDE_L })]);
   assert.deepEqual(dobles.map((r) => [r.status, r.body.resultado]), [[200, "aplicado"], [200, "aplicado"]]);
   assert.equal(iso(await vigencia(SEDE_L)), iso(sumarMesCalendario(sumarMesCalendario(esperado, sede.diaCorte!), sede.diaCorte!)));
 });
