@@ -12,11 +12,28 @@ function withMessage(err, message) {
 export const paymentsApi = {
   // Planes y sedes que el usuario autenticado puede pagar.
   async getOptions() {
+    return (await paymentsApi.getPaymentPanel()).opciones;
+  },
+
+  // Opciones y, solo en desarrollo o ensayo, si el backend permite
+  // «Simular pago aprobado» (`simulacion: true`).
+  async getPaymentPanel() {
     try {
-      const { opciones } = await http.get("/api/pagos/opciones");
-      return opciones;
+      const { opciones, simulacion } = await http.get("/api/pagos/opciones");
+      return { opciones, simulacion: simulacion === true };
     } catch (err) {
       throw withMessage(err, "No se pudieron cargar las opciones de pago.");
+    }
+  },
+
+  // Solo desarrollo o ensayo: aprueba un pago de prueba de la sede con la
+  // misma lógica que un pago aprobado por Wompi. Devuelve { resultado, pago }
+  // con la vigencia actualizada en pago.suscripcion.
+  async simulateApprovedPayment(gymSlug) {
+    try {
+      return await http.post("/api/pagos/simulacion/aprobar", { gymSlug });
+    } catch (err) {
+      throw withMessage(err, "No se pudo simular el pago.");
     }
   },
 

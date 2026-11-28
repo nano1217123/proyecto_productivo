@@ -76,6 +76,16 @@ JJGYM_SUSCRIPCIONES_TEST_DATABASE=postgresql://usuario@127.0.0.1:5432/jjgym_susc
 
 Desde `frontend`: `node --test src/features/payments/lib/payments.test.mjs`.
 
+## Simular un pago aprobado (desarrollo o ensayo)
+
+Para probar la activación y la renovación sin pasar por Wompi, el panel puede ofrecer «Simular pago aprobado» junto a «Pagar con Wompi», que sigue siendo el checkout real de Sandbox.
+
+- **Activación explícita:** `PAGOS_SIMULACION=true` en el backend. Sin esa variable, el botón no aparece y `POST /api/pagos/simulacion/aprobar` responde 404. Con `NODE_ENV=production` y la variable activada, **el backend no arranca**. El frontend no tiene configuración propia: muestra el botón solo si `GET /api/pagos/opciones` devuelve `simulacion: true`.
+- **Permisos:** solo `admin`, y solo para sedes que tiene en `admin_sedes` (403 para cualquier otra).
+- **Qué hace:** crea un intento de prueba con `proveedor = 'simulacion'`, referencia `sim-…`, el importe del catálogo y ambiente `test`. Lo aprueba con `aplicarTransaccionVerificada`, la misma lógica del webhook y la conciliación: `UPDATE` condicional y período de la sede en la misma transacción. El panel muestra «Pago simulado» y el nuevo vencimiento.
+- **Reprocesar:** `{ "referencia": "sim-…" }` vuelve a aprobar el mismo intento. Como ya está aprobado, responde `resultado: "duplicado"` y no suma otro mes.
+- **Aislamiento:** un intento simulado no acepta transacciones de Wompi (el webhook responde 409) y no se concilia. Un intento real de Wompi no se puede reprocesar como simulación.
+
 ## Pendiente de verificar en Sandbox
 
 No hay un entorno con URLs públicas HTTPS estables (frontend y webhook), así que no se probó de punta a punta con Wompi Sandbox real. Falta comprobar:

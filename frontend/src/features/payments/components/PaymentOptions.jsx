@@ -69,6 +69,12 @@ export default function PaymentOptions({ embedded = false }) {
   const [seleccion, setSeleccion] = useState(null);
   const [procesando, setProcesando] = useState(false);
   const [ultimaReferencia, setUltimaReferencia] = useState(null);
+  // Solo desarrollo o ensayo: el backend indica si permite «Simular pago
+  // aprobado» (PAGOS_SIMULACION=true). En producción nunca aparece.
+  const [simulacion, setSimulacion] = useState(false);
+  const [simulado, setSimulado] = useState(null); // { sede, vigenteHasta }
+  const [accionEnCurso, setAccionEnCurso] = useState(null); // "wompi" | "simulacion"
+  const simuladoRef = useRef(null);
   // Bloqueo síncrono contra dobles clics: el estado de React se aplica en
   // el siguiente render; el ref, de inmediato.
   const enviandoRef = useRef(false);
@@ -115,13 +121,14 @@ export default function PaymentOptions({ embedded = false }) {
 
     setCargandoOpciones(true);
     paymentsApi
-      .getOptions()
-      .then((data) => {
+      .getPaymentPanel()
+      .then(({ opciones: data, simulacion: conSimulacion }) => {
         if (cancelado) return;
         // En el mismo render que la lista, para que el foco pueda volver a
         // un botón «Continuar» ya habilitado.
         setCargandoOpciones(false);
         setOpciones(data);
+        setSimulacion(conSimulacion);
         // Conserva la selección con el importe actualizado, si sigue existiendo.
         setSeleccion((actual) => {
           if (!actual) return null;
@@ -142,6 +149,7 @@ export default function PaymentOptions({ embedded = false }) {
   function elegir(opcion) {
     if (!opcion.disponible || procesando) return;
     setError("");
+    setSimulado(null);
     focoPendienteRef.current = FOCO_CONFIRMACION;
     setSeleccion(opcion);
   }
@@ -158,6 +166,7 @@ export default function PaymentOptions({ embedded = false }) {
     if (enviandoRef.current || !seleccion?.disponible) return;
     enviandoRef.current = true;
     setProcesando(true);
+    setAccionEnCurso("wompi");
     setError("");
 
     try {
@@ -186,6 +195,48 @@ export default function PaymentOptions({ embedded = false }) {
     }
   }
 
+  // Solo desarrollo o ensayo. No pasa por Wompi: el backend crea un intento
+  // de prueba y lo aprueba con la misma lógica que un pago real, que extiende
+  // la vigencia de la sede.
+  async function simularPagoAprobado() {
+    if (enviandoRef.current || !seleccion?.gym_slug || !simulacion) return;
+    enviandoRef.current = true;
+    setProcesando(true);
+    setAccionEnCurso("simulacion");
+    setError("");
+    try {
+      const { pago } = await paymentsApi.simulateApprovedPayment(seleccion.gym_slug);
+      setSimulado({ sede: pago.gym_slug, vigenteHasta: pago.suscripcion?.vigente_hasta ?? null });
+      setSeleccion(null);
+      // Recarga el panel para mostrar el nuevo vencimiento en la tarjeta.
+      setRecargas((n) => n + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      enviandoRef.current = false;
+      setProcesando(false);
+    }
+  }
+
+  useEffect(() => {
+    if (simulado) simuladoRef.current?.focus();
+  }, [simulado]);
+
+  const avisoSimulado = simulado && (
+    <div
+      ref={simuladoRef}
+      tabIndex={-1}
+      role="status"
+      className={`m-0 p-3.5 rounded-md border border-[rgba(91,212,143,.45)] bg-[rgba(38,112,69,.18)] text-[#75dfa2] text-sm outline-none ${focusRing}`}
+    >
+      <p className="m-0 font-extrabold">Pago simulado</p>
+      <p className="m-0 mt-1 text-[#c8cbc5]">
+        {nombreSede(simulado.sede)} queda vigente hasta el {formatearFechaColombia(simulado.vigenteHasta) ?? "—"}
+      </p>
+      <p className="m-0 mt-1 text-xs text-[#a9afa7]">Pago de prueba: no pasó por Wompi ni se cobró.</p>
+    </div>
+  );
+
   const avisoError = error && (
     <p
       ref={errorRef}
@@ -210,6 +261,7 @@ export default function PaymentOptions({ embedded = false }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {!seleccion && avisoSimulado}
       {!seleccion && avisoError}
 
       {seleccion && (
@@ -292,10 +344,22 @@ export default function PaymentOptions({ embedded = false }) {
               className={primaryButton}
               onClick={pagarConWompi}
               disabled={procesando || cargandoOpciones}
-              aria-busy={procesando}
+              aria-busy={procesando && accionEnCurso === "wompi"}
             >
-              {procesando ? "Conectando con Wompi..." : "Pagar con Wompi"}
+              {procesando && accionEnCurso === "wompi" ? "Conectando con Wompi..." : "Pagar con Wompi"}
             </button>
+            {simulacion && seleccion.suscripcion && (
+              <button
+                type="button"
+                className={secondaryButton}
+                onClick={simularPagoAprobado}
+                disabled={procesando || cargandoOpciones}
+                aria-busy={procesando && accionEnCurso === "simulacion"}
+                aria-describedby="aviso-simulacion"
+              >
+                {procesando && accionEnCurso === "simulacion" ? "Simulando pago..." : "Simular pago aprobado"}
+              </button>
+            )}
             <button
               type="button"
               className={secondaryButton}
@@ -305,6 +369,12 @@ export default function PaymentOptions({ embedded = false }) {
               Cancelar
             </button>
           </div>
+          {simulacion && seleccion.suscripcion && (
+            <p id="aviso-simulacion" className="m-0 mt-3 text-xs text-[#ffcf70]">
+              Solo en desarrollo o ensayo: «Simular pago aprobado» no pasa por Wompi ni cobra.
+              Registra un pago de prueba y extiende la vigencia como un pago aprobado.
+            </p>
+          )}
         </section>
       )}
 

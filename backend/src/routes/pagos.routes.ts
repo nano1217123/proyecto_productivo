@@ -12,6 +12,7 @@ import {
   validateConsultaEstadoPago,
   validateEventoWompi,
   validateIniciarPago,
+  validateSimularPago,
 } from "../validator/pagos.validator.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
@@ -68,7 +69,19 @@ interface PagosRouterDeps {
   webhookLimiter: RequestHandler;
   statusLimiter: RequestHandler;
   reconcileLimiter: RequestHandler;
+  simulationLimiter: RequestHandler;
 }
+
+// Pagos simulados (desarrollo o ensayo): evita crear intentos de prueba en
+// bucle por error.
+const simulacionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  message: { message: "Demasiados pagos simulados. Espera un momento." },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.userId ?? ipKeyGenerator(req.ip ?? ""),
+});
 
 export function createPagosRouter({
   auth = requireAuth,
@@ -78,6 +91,7 @@ export function createPagosRouter({
   webhookLimiter = wompiWebhookLimiter,
   statusLimiter = estadoLimiter,
   reconcileLimiter = conciliacionLimiter,
+  simulationLimiter = simulacionLimiter,
 }: Partial<PagosRouterDeps> = {}) {
   const router = Router();
 
@@ -117,6 +131,17 @@ export function createPagosRouter({
     limiter,
     validateIniciarPago,
     controller.iniciarCheckoutWompi
+  );
+
+  // «Simular pago aprobado»: solo admin de sede y solo con
+  // PAGOS_SIMULACION=true fuera de producción (el servicio responde 404 si
+  // está desactivada).
+  router.post(
+    "/simulacion/aprobar",
+    roles("admin"),
+    simulationLimiter,
+    validateSimularPago,
+    controller.simularPagoAprobado
   );
 
   return router;

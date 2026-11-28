@@ -53,6 +53,9 @@ Object.assign(process.env, {
   WOMPI_API_URL: `http://127.0.0.1:${puertoWompi}/v1`,
   WOMPI_REDIRECT_URL: "https://app.jjgym.example/dashboard/pagos/resultado",
   USD_COP_TASA: "4000",
+  // «Simular pago aprobado» (solo desarrollo o ensayo).
+  NODE_ENV: "test",
+  PAGOS_SIMULACION: "true",
 });
 
 // Transporte de prueba para usar el cliente habitual con el PostgreSQL local.
@@ -451,6 +454,61 @@ test("el flujo del usuario particular no cambia", async () => {
   assert.equal("suscripcion" in estado, false);
   await esperar(404, api("GET", `/pagos/estado?referencia=${pago.referencia}`, "adminP"), "un admin no ve pagos particulares");
   assert.equal(await prisma.suscripcionSedePeriodo.count(), antes);
+});
+
+test("simular pago aprobado: misma lógica que Wompi y reprocesar la referencia no suma otro mes", async () => {
+  const simular = (cuenta: Cuenta, body: unknown) => api("POST", "/pagos/simulacion/aprobar", cuenta, body);
+  const opcionesL = await esperar(200, api("GET", "/pagos/opciones", "adminL"), "opciones L");
+  assert.equal(opcionesL.simulacion, true, "el panel del admin puede ofrecer el botón");
+  assert.equal("simulacion" in (await esperar(200, api("GET", "/pagos/opciones", "particular"), "opciones particular")), false);
+
+  const sede = await prisma.suscripcionSede.findUniqueOrThrow({ where: { gymSlug: SEDE_L } });
+  const antes = sede.vigenteHasta!;
+  const esperado = sumarMesCalendario(antes, sede.diaCorte!);
+
+  // Pago simulado nuevo.
+  const primero = await esperar(200, simular("adminL", { gymSlug: SEDE_L }), "simular");
+  assert.equal(primero.resultado, "aplicado");
+  const ref = primero.pago.referencia as string;
+  assert.match(ref, /^sim-jjgym-/);
+  assert.deepEqual([primero.pago.estado, primero.pago.gym_slug, primero.pago.monto_en_centavos], ["APROBADO", SEDE_L, MONTO_SEDE]);
+  assert.deepEqual([primero.pago.suscripcion.estado, iso(primero.pago.suscripcion.vigente_hasta), primero.pago.suscripcion.periodo_pago.tipo],
+    ["activa", iso(esperado), "renovacion"]);
+  const fila = await pagoDb(ref);
+  assert.deepEqual([fila.proveedor, fila.ambiente, fila.estado], ["simulacion", "test", "APROBADO"]);
+  assert.match(fila.wompiTransaccionId!, /^sim-/);
+
+  // Reprocesar la misma referencia: una vez y tres a la vez.
+  const repetido = await esperar(200, simular("adminL", { referencia: ref }), "reprocesar");
+  assert.equal(repetido.resultado, "duplicado");
+  const concurrentes = await Promise.all([1, 2, 3].map(() => simular("adminL", { referencia: ref })));
+  assert.deepEqual(concurrentes.map((r) => [r.status, r.body.resultado]), [[200, "duplicado"], [200, "duplicado"], [200, "duplicado"]]);
+  assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pagoId: fila.id } }), 1);
+  assert.equal(iso(await vigencia(SEDE_L)), iso(esperado), "reprocesar no añade otro mes");
+  assert.equal((await pagoDb(ref)).wompiTransaccionId, fila.wompiTransaccionId);
+
+  // Un pago simulado no admite transacciones de Wompi ni se concilia.
+  const deWompi = transaccion(ref, "APPROVED", new Date(AHORA));
+  await esperar(409, webhook(deWompi), "webhook sobre un pago simulado");
+  assert.equal((await esperar(200, api("POST", "/pagos/conciliar", "adminL", { referencia: ref }), "conciliar simulado")).conciliacion, "no_necesaria");
+  assert.equal(iso(await vigencia(SEDE_L)), iso(esperado));
+
+  // Permisos y validación.
+  await esperar(403, simular("adminP", { gymSlug: SEDE_L }), "sede ajena");
+  await esperar(404, simular("adminP", { referencia: ref }), "reprocesar un pago de otra sede");
+  await esperar(403, simular("particular", { gymSlug: SEDE_L }), "particular");
+  await esperar(401, simular(null as unknown as Cuenta, { gymSlug: SEDE_L }), "sin sesión");
+  const { pago: real } = await checkout("adminL", SEDE_L);
+  await esperar(404, simular("adminL", { referencia: real.referencia }), "un intento real de Wompi no se simula");
+  await esperar(400, simular("adminL", { gymSlug: SEDE_L, referencia: ref }), "los dos campos");
+  await esperar(400, simular("adminL", {}), "sin campos");
+  await esperar(400, simular("adminL", { gymSlug: SEDE_L, montoEnCentavos: 1 }), "campos extra");
+  assert.equal((await pagoDb(real.referencia)).estado, "PENDIENTE", "el intento real no cambia");
+
+  // Dos pagos simulados distintos a la vez: dos meses encadenados.
+  const dobles = await Promise.all([simular("adminL", { gymSlug: SEDE_L }), simular("adminL", { gymSlug: SEDE_L })]);
+  assert.deepEqual(dobles.map((r) => [r.status, r.body.resultado]), [[200, "aplicado"], [200, "aplicado"]]);
+  assert.equal(iso(await vigencia(SEDE_L)), iso(sumarMesCalendario(sumarMesCalendario(esperado, sede.diaCorte!), sede.diaCorte!)));
 });
 
 test("la base impide conceder dos veces el mismo pago o usar otra sede u otro plan", async () => {

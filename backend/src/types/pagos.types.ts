@@ -74,6 +74,8 @@ export interface PagoIntentoWebhook {
   plan: PlanSuscripcion;
   gymSlug: string | null;
   ambiente: string;
+  // "wompi" o "simulacion" (pago simulado en desarrollo o ensayo).
+  proveedor: string;
 }
 
 // Cambio de estado que el webhook aplica de forma condicional.
@@ -197,6 +199,22 @@ export interface NuevoPagoIntento {
   montoEnCentavos: number;
   moneda: typeof MONEDA_PAGOS;
   ambiente: string;
+  // Por defecto "wompi".
+  proveedor?: string;
+}
+
+// Body ya validado de POST /api/pagos/simulacion/aprobar: la sede para un
+// pago simulado nuevo, o la referencia de uno ya simulado para reprocesarlo.
+export interface SimularPagoInput {
+  gymSlug: string | null;
+  referencia: string | null;
+}
+
+// Resultado de «Simular pago aprobado»: aplicado (concedió vigencia) o
+// duplicado (esa referencia ya estaba aprobada; no suma otro mes).
+export interface ResultadoSimulacionPago {
+  resultado: "aplicado" | "duplicado" | "ignorado";
+  pago: PagoIntentoOutput;
 }
 
 // Intento de pago tal como se expone al cliente.

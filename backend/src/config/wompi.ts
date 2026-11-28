@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { env } from "./env.js";
 import { redirectAdmitidaPorWompi } from "../lib/wompi.js";
+import { simulacionPagosHabilitada } from "../lib/pagosSimulacion.js";
 
 // Configuración del módulo de pagos con Wompi.
 // Se mantiene fuera de config/env.ts para que el módulo de pagos sea
@@ -63,6 +64,9 @@ export interface WompiConfig {
   // compara con el de los eventos y con el de la API que verifica la
   // transacción. Las llaves de producción se rechazan al arrancar.
   ambiente: "test" | "prod";
+  // «Simular pago aprobado» (solo desarrollo o ensayo). Se activa con
+  // PAGOS_SIMULACION=true; con NODE_ENV=production el arranque falla.
+  simulacionHabilitada: boolean;
 }
 
 export const wompiConfig: WompiConfig = {
@@ -75,4 +79,5 @@ export const wompiConfig: WompiConfig = {
   apiUrl: (process.env.WOMPI_API_URL?.trim() || API_URL_POR_DEFECTO).replace(/\/+$/, ""),
   tasaUsdCop: process.env.USD_COP_TASA?.trim() ?? "",
   ambiente: "test",
+  simulacionHabilitada: simulacionPagosHabilitada(process.env.PAGOS_SIMULACION, env.nodeEnv),
 };
