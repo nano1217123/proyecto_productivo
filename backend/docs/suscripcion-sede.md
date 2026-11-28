@@ -17,6 +17,19 @@ El administrador de un gimnasio paga a JJ GYM, mes a mes, el software de cada se
 4. Si el intento pasa a `APROBADO`, en la misma transacción de PostgreSQL se concede el período de la sede (ver «Garantías»).
 5. La página de resultado (`GET /api/pagos/estado`) muestra qué sede se pagó y, cuando el backend lo confirma, la vigencia nueva. Un admin solo ve pagos de sedes que administra hoy; para cualquier otra responde 404.
 
+### Página de resultado
+
+Consulta y concilia siempre el mismo intento: `GET /api/pagos/estado` y `POST /api/pagos/conciliar`, de forma automática durante 15 minutos desde la creación del intento y después con «Consultar de nuevo». Ninguna de las dos crea pagos. El intento incluye `transaccion_registrada` (si Wompi ya registró una transacción, sin exponer su id), que permite distinguir:
+
+| Caso | Qué muestra | Acción principal | Otra acción |
+|---|---|---|---|
+| Checkout cerrado o sin terminar (`PENDIENTE` sin transacción) | «Pago sin completar»: no se hizo ningún cobro | Intentar el pago de nuevo | Consultar de nuevo |
+| Pago pendiente en Wompi (`PENDIENTE` con transacción) | «Pago pendiente», con el aviso de no iniciar otro pago para no pagar dos veces | Consultar de nuevo | Volver al panel |
+| Rechazado o error | Sin cobro; si se reintentó en la misma ventana de Wompi, se verifica | Intentar el pago de nuevo | Consultar de nuevo |
+| Aprobado o anulado | Estado final y, en sedes, la vigencia | Volver al panel | — |
+
+«Intentar el pago de nuevo» lleva al panel de suscripciones de sedes (admin) o a la página de pagos (particular). El intento nuevo solo se crea cuando el usuario confirma «Pagar con Wompi».
+
 ## Regla de vigencia
 
 - **Un mes calendario por pago aprobado.** El momento de aprobación es `finalized_at` de la transacción verificada con Wompi.

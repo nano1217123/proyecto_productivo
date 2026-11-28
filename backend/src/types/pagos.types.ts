@@ -214,6 +214,10 @@ export interface PagoIntentoOutput {
   estado: string;
   creado_en: Date;
   actualizado_en: Date;
+  // true si Wompi ya registró una transacción para este intento. Un
+  // PENDIENTE sin transacción es un checkout que no se completó (por ejemplo,
+  // se cerró sin pagar): no hubo cobro.
+  transaccion_registrada: boolean;
   // Solo en pagos de sede: estado y vigencia actuales de la sede y período
   // que concedió este pago. Los pagos particulares no lo incluyen.
   suscripcion?: SuscripcionSedeOutput;

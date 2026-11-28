@@ -180,3 +180,65 @@ export const ESTADOS_PAGO = {
 export function esEstadoFinal(estado) {
   return estado in ESTADOS_PAGO && estado !== "PENDIENTE";
 }
+
+// Dónde se paga: el panel de suscripciones de sedes para un admin, la página
+// de pagos para el usuario particular.
+function destinoPagos(pago) {
+  return pago?.gym_slug
+    ? { href: "/dashboard?seccion=suscripcion", volver: "Ver suscripciones de mis sedes" }
+    : { href: "/dashboard/pagos", volver: "Volver a la suscripción" };
+}
+
+// Qué muestra la página de resultado para un intento consultado al backend:
+// etiqueta, título, explicación, una nota opcional y las acciones (la
+// principal primero). `consultando` indica que la página todavía consulta y
+// concilia sola (ventana automática); si no, el usuario usa «Consultar de
+// nuevo», que repite la misma consulta y conciliación sobre el mismo intento
+// y nunca crea otro pago.
+export function presentacionResultado(pago, { consultando = false } = {}) {
+  const destino = destinoPagos(pago);
+  const consultar = { tipo: "consultar", texto: "Consultar de nuevo" };
+  const reintentar = { tipo: "enlace", texto: "Intentar el pago de nuevo", href: destino.href };
+  const volver = { tipo: "enlace", texto: destino.volver, href: destino.href };
+
+  if (pago.estado === "PENDIENTE" && !pago.transaccion_registrada) {
+    // El checkout se abrió pero Wompi no registra ningún pago: se cerró o no
+    // se terminó. No hubo cobro.
+    return {
+      etiqueta: "Sin completar", tono: "pendiente", titulo: "Pago sin completar",
+      descripcion: "Wompi todavía no registra ningún pago para este intento. Si cerraste el checkout o no terminaste de pagar, no se hizo ningún cobro.",
+      nota: consultando
+        ? "Si estás terminando el pago en otra pestaña, esta página lo detectará sola."
+        : "Si terminaste de pagar en Wompi hace poco, pulsa «Consultar de nuevo».",
+      acciones: [reintentar, consultar],
+    };
+  }
+  if (pago.estado === "PENDIENTE") {
+    return {
+      etiqueta: "Pendiente", tono: "pendiente", titulo: "Pago pendiente",
+      descripcion: consultando
+        ? "Wompi recibió el pago y aún no confirma el resultado. Esta página se actualizará sola."
+        : "Wompi recibió el pago y aún no confirma el resultado. Puede tardar; la confirmación llegará al servidor aunque cierres esta página.",
+      nota: "No inicies otro pago mientras este siga pendiente: podrías pagar dos veces.",
+      acciones: [consultar, volver],
+    };
+  }
+  if (pago.estado === "RECHAZADO" || pago.estado === "ERROR") {
+    const info = ESTADOS_PAGO[pago.estado];
+    return {
+      etiqueta: pago.estado === "ERROR" ? "Error" : "Rechazado", tono: "error", titulo: info.titulo,
+      descripcion: info.descripcion,
+      nota: consultando
+        ? "Si volviste a intentarlo en la misma ventana de Wompi, lo estamos verificando automáticamente durante unos minutos."
+        : "Si volviste a intentarlo en la misma ventana de Wompi, pulsa «Consultar de nuevo» para verificarlo.",
+      acciones: [reintentar, consultar],
+    };
+  }
+  if (pago.estado === "APROBADO") {
+    return { etiqueta: "Aprobado", tono: "exito", ...ESTADOS_PAGO.APROBADO, nota: null, acciones: [volver] };
+  }
+  // ANULADO u otro estado final.
+  const info = ESTADOS_PAGO[pago.estado] ?? { titulo: "Estado del pago", descripcion: "", tono: "error" };
+  return { etiqueta: pago.estado === "ANULADO" ? "Anulado" : pago.estado, tono: info.tono, titulo: info.titulo,
+    descripcion: info.descripcion, nota: null, acciones: [volver] };
+}
