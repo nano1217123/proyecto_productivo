@@ -1,7 +1,20 @@
 import "dotenv/config";
 import { env } from "./env.js";
 import { redirectAdmitidaPorWompi } from "../lib/wompi.js";
-import { simulacionPagosHabilitada } from "../lib/pagosSimulacion.js";
+import { decidirSimulacionPagos } from "../lib/pagosSimulacion.js";
+import { endpoint as endpointEnsayo } from "../dev/ensayo.js";
+
+// «Simular pago aprobado»: solo con PAGOS_SIMULACION=true, fuera de
+// producción y con una base local o la rama Neon de ensayo autorizada.
+const simulacion = decidirSimulacionPagos(
+  process.env.PAGOS_SIMULACION,
+  env.nodeEnv,
+  [env.databaseUrl, env.directUrl],
+  [endpointEnsayo]
+);
+if (simulacion.motivo) {
+  console.warn(`[pagos] PAGOS_SIMULACION=true ignorado: ${simulacion.motivo}.`);
+}
 
 // Configuración del módulo de pagos con Wompi.
 // Se mantiene fuera de config/env.ts para que el módulo de pagos sea
@@ -65,7 +78,8 @@ export interface WompiConfig {
   // transacción. Las llaves de producción se rechazan al arrancar.
   ambiente: "test" | "prod";
   // «Simular pago aprobado» (solo desarrollo o ensayo). Se activa con
-  // PAGOS_SIMULACION=true; con NODE_ENV=production el arranque falla.
+  // PAGOS_SIMULACION=true; con NODE_ENV=production el arranque falla y con
+  // una base compartida queda deshabilitada.
   simulacionHabilitada: boolean;
 }
 
@@ -79,5 +93,5 @@ export const wompiConfig: WompiConfig = {
   apiUrl: (process.env.WOMPI_API_URL?.trim() || API_URL_POR_DEFECTO).replace(/\/+$/, ""),
   tasaUsdCop: process.env.USD_COP_TASA?.trim() ?? "",
   ambiente: "test",
-  simulacionHabilitada: simulacionPagosHabilitada(process.env.PAGOS_SIMULACION, env.nodeEnv),
+  simulacionHabilitada: simulacion.habilitada,
 };
