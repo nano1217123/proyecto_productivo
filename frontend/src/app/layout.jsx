@@ -1,6 +1,7 @@
 import "./globals.css";
 import Script from "next/script";
 import { AuthProvider } from "@/src/features/auth/context/AuthContext";
+import { InvitacionProvider } from "@/src/features/invitaciones/InvitacionContext";
 
 export const metadata = {
   title: { default: "J&J GYM", template: "%s | J&J GYM" },
@@ -20,7 +21,7 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider><InvitacionProvider>{children}</InvitacionProvider></AuthProvider>
       </body>
     </html>
   );

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
+import { useInvitacionPendiente } from "./InvitacionContext";
 import { http } from "@/src/lib/api/httpClient";
 import styles from "./invitacion.module.css";
 
@@ -20,6 +22,8 @@ function mensaje(error) {
 export default function InvitacionPage() {
   const router = useRouter();
   const { user, loading, sessionError, refreshProfile } = useAuth();
+  const { pendiente, setPendiente } = useInvitacionPendiente();
+  const codigoPendiente = pendiente?.codigo;
   const [codigo, setCodigo] = useState("");
   const [invitacion, setInvitacion] = useState(null);
   const [confirmacion, setConfirmacion] = useState(null);
@@ -28,6 +32,7 @@ export default function InvitacionPage() {
   const [canje, setCanje] = useState(null);
   const [loginAbierto, setLoginAbierto] = useState(false);
   const solicitud = useRef(false);
+  const contextoLeido = useRef(false);
   const confirmada = Boolean(user && confirmacion === user.idusuario);
 
   const consultar = useCallback(async (valor) => {
@@ -49,14 +54,26 @@ export default function InvitacionPage() {
   }, []);
 
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const codigoEnlace = new URLSearchParams(url.hash.slice(1)).get("codigo");
-    if (codigoEnlace === null) return;
-    url.hash = "";
-    window.history.replaceState(window.history.state, "", url);
-    setCodigo(codigoEnlace);
-    void consultar(codigoEnlace.trim());
-  }, [consultar]);
+    function cargarCodigo() {
+      if (solicitud.current) return;
+      const url = new URL(window.location.href);
+      const codigoEnlace = new URLSearchParams(url.hash.slice(1)).get("codigo");
+      const inicial = codigoEnlace ?? (contextoLeido.current ? null : codigoPendiente);
+      contextoLeido.current = true;
+      if (codigoEnlace !== null) {
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", url);
+        setCanje(null);
+        if (codigoEnlace !== codigoPendiente) setPendiente(null);
+      }
+      if (inicial == null) return;
+      setCodigo(inicial);
+      void consultar(inicial.trim());
+    }
+    cargarCodigo();
+    window.addEventListener("hashchange", cargarCodigo);
+    return () => window.removeEventListener("hashchange", cargarCodigo);
+  }, [consultar, codigoPendiente, ocupado, setPendiente]);
 
   useEffect(() => {
     if (!loginAbierto || user) return;
@@ -88,6 +105,7 @@ export default function InvitacionPage() {
       }
       const { canje: resultado } = await http.post("/api/invitaciones/canje", { codigo: codigo.trim() });
       setCanje({ usuarioId: perfil.idusuario, gymSlug: resultado.gymSlug });
+      setPendiente(null);
       setCodigo("");
       setConfirmacion(null);
       await irAlDashboard(perfil.idusuario, resultado.gymSlug);
@@ -121,6 +139,9 @@ export default function InvitacionPage() {
         )}
         {ocupado && <p role="status">Procesando invitación…</p>}
         {error && <p role="alert" className={styles.error}>{error}</p>}
+        {user && !invitacion && !ocupado && !canje && (
+          <Link href="/dashboard">Ir al dashboard</Link>
+        )}
         {canje ? (
           <button type="button" disabled={ocupado} onClick={() => void irAlDashboard(canje.usuarioId, canje.gymSlug)}>
             Actualizar sesión y abrir dashboard
@@ -151,6 +172,12 @@ export default function InvitacionPage() {
                 <a href="/login" target="_blank" rel="noopener noreferrer" onClick={() => setLoginAbierto(true)}>
                   Iniciar sesión en otra pestaña
                 </a>
+                <button type="button" disabled={ocupado} onClick={() => {
+                  setPendiente({ codigo: codigo.trim(), invitacion });
+                  router.push("/register?invitacion=1");
+                }}>
+                  Crear cuenta con esta invitación
+                </button>
                 {loginAbierto && (
                   <button type="button" onClick={() => void refreshProfile()}>Ya inicié sesión</button>
                 )}
