@@ -45,6 +45,7 @@ import { randomUUID } from "node:crypto";
 import { estadoSuscripcionSede } from "../lib/suscripcionSede.js";
 import { PREFIJO_TRANSACCION_SIMULADA, PROVEEDOR_SIMULACION } from "../lib/pagosSimulacion.js";
 import { SEDES, esSedeValida } from "../lib/sedes.js";
+import { motivoSedeSinPruebas } from "../lib/pagosPrueba.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
 // Roles que pagan su propia suscripción desde el panel de pagos: admin (las
@@ -160,6 +161,13 @@ export function createPagosService(
     }
   }
 
+  // null si la sede admite pagos en el ambiente configurado; si no, el motivo.
+  // Con Sandbox y una base compartida solo la sede designada los admite.
+  function motivoSedeNoAdmitida(gymSlug: string): string | null {
+    if (config.ambiente !== "test") return null;
+    return motivoSedeSinPruebas(config.pagosPrueba, gymSlug, (slug) => SEDES.find((s) => s.slug === slug)?.nombre ?? slug);
+  }
+
   function exigirRolCheckout(rol: TipoUsuario): RolCheckout {
     if (!esRolCheckout(rol)) {
       throw new AppError(403, "Tu rol no puede realizar pagos de suscripción.");
@@ -242,6 +250,12 @@ export function createPagosService(
     if (intento.ambiente !== config.ambiente) {
       console.warn(`${origen}: el intento ${intento.referencia} es del ambiente "${intento.ambiente}".`);
       throw new AppError(422, "El pago no corresponde al ambiente configurado.");
+    }
+    // Una sede que no admite pagos de prueba nunca recibe vigencia por Sandbox.
+    const sedeNoAdmitida = intento.gymSlug ? motivoSedeNoAdmitida(intento.gymSlug) : null;
+    if (sedeNoAdmitida) {
+      console.warn(`${origen}: ${intento.referencia} es de ${intento.gymSlug}, que no admite pagos de prueba; no se aplica.`);
+      throw new AppError(409, sedeNoAdmitida);
     }
     // Un pago simulado no admite transacciones de Wompi.
     if (intento.proveedor !== "wompi") {
@@ -485,6 +499,7 @@ export function createPagosService(
         moneda: MONEDA_PAGOS,
         disponible: cotizacion.ok,
         motivo_no_disponible: cotizacion.ok ? null : cotizacion.motivo,
+        ambiente: config.ambiente,
       });
 
       if (rolPagador !== "usuario_particular") {
@@ -500,8 +515,11 @@ export function createPagosService(
         const momento = new Date(ahora());
         return sedes.map((gymSlug) => {
           const vigenteHasta = vigencias.get(gymSlug) ?? null;
+          const opcion = crearOpcion(gymSlug);
+          const noAdmitida = opcion.disponible ? motivoSedeNoAdmitida(gymSlug) : null;
           return {
-            ...crearOpcion(gymSlug),
+            ...opcion,
+            ...(noAdmitida ? { disponible: false, motivo_no_disponible: noAdmitida } : {}),
             suscripcion: {
               gym_slug: gymSlug,
               estado: estadoSuscripcionSede(vigenteHasta, momento),
@@ -548,6 +566,10 @@ export function createPagosService(
         // El usuario particular paga su propia cuenta, no una sede.
         throw new AppError(400, "Tu suscripción es personal: no debes indicar una sede.");
       }
+
+      // Con Sandbox y una base compartida, solo la sede designada.
+      const noAdmitida = gymSlug ? motivoSedeNoAdmitida(gymSlug) : null;
+      if (noAdmitida) throw new AppError(403, noAdmitida);
 
       // Se cotiza antes de crear nada: con una tasa inválida no se guarda
       // ningún intento.

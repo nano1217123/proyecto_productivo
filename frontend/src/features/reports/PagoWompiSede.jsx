@@ -254,10 +254,14 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
       )}
 
       <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-        {!consolidado && opcion?.disponible && (
-          <p className="m-0 text-xs text-[var(--muted)]">Saldrás de JJ GYM hacia Wompi (ambiente de pruebas).</p>
+        {!consolidado && opcion?.ambiente === "test" && (
+          <p className="reports-test-payment m-0" id={id + "-prueba"}>
+            <strong>Pago de prueba · Sin cobro real</strong>
+            <span>Wompi Sandbox: usa las tarjetas de prueba; no se debita dinero.</span>
+          </p>
         )}
         <button type="button" onClick={pagarConWompi} disabled={!puedePagar} aria-busy={procesando}
+          aria-describedby={opcion?.ambiente === "test" && !consolidado ? id + "-prueba" : undefined}
           className="min-h-11 rounded-lg bg-[var(--lime)] px-4 py-2 font-bold text-[#151714] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lime)] disabled:cursor-not-allowed disabled:opacity-60 enabled:cursor-pointer">
           {procesando ? "Conectando con Wompi..." : "Pagar con Wompi"}
         </button>

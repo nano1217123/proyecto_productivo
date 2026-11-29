@@ -107,7 +107,7 @@ const pestana = await import("../reviews/components/ReviewsReportTab.jsx");
 const ReviewsReportTab = pestana.default.default ?? pestana.default;
 const opcion = (gym_slug, suscripcion, extra = {}) => ({
   plan: "suscripcion_sede", periodo: "mensual", gym_slug, precio_usd_centavos: 15000, tasa_usd_cop: "4000",
-  monto_en_centavos: 60000000, moneda: "COP", disponible: true, motivo_no_disponible: null, suscripcion, ...extra,
+  monto_en_centavos: 60000000, moneda: "COP", disponible: true, motivo_no_disponible: null, ambiente: "test", suscripcion, ...extra,
 });
 const opcionesSede = [
   opcion("laureles", { gym_slug: "laureles", estado: "activa", vigente_hasta: "2026-12-15T17:00:00.000Z" }),
@@ -253,4 +253,20 @@ test("una consulta fallida muestra el error aparte y conserva el estado anterior
 
   // Otro intento: no hereda el aviso del anterior.
   assert.equal(iniciarConsulta(consulta, "jjgym-otro").aviso, null);
+});
+
+test("antes de abrir Wompi se avisa «Pago de prueba · Sin cobro real», también si la sede no es la designada", () => {
+  const vista = renderBloque({ sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false });
+  assert.match(vista, /<p class="reports-test-payment m-0" id="([^"]+)-prueba"><strong>Pago de prueba · Sin cobro real<\/strong>/);
+  const id = vista.match(/id="([^"]+-prueba)"/)[1];
+  assert.ok(vista.indexOf("Pago de prueba · Sin cobro real") < vista.indexOf(">Pagar con Wompi<"), "el aviso va antes del botón");
+  assert.match(vista, new RegExp(`<button(?=[^>]*aria-describedby="${id}")[^>]*>Pagar con Wompi`));
+  assert.doesNotMatch(renderBloque({ sede: { id: "laureles" }, consolidado: true }), /Pago de prueba/);
+  const noDesignada = [opcion("poblado", opcionesSede[1].suscripcion,
+    { disponible: false, motivo_no_disponible: "Los pagos de prueba solo están habilitados para la sede de demostración (Fit Lab Belén)." })];
+  const ajena = renderToStaticMarkup(React.createElement(PagoWompiSede, { opcionesIniciales: noDesignada, sede: { id: "poblado", nombre: "El Poblado" }, consolidado: false }));
+  assert.match(ajena, /role="alert">Los pagos de prueba solo están habilitados para la sede de demostración \(Fit Lab Belén\)\./);
+  assert.match(ajena, /<button[^>]* disabled=""[^>]*>Pagar con Wompi/);
+  const produccion = [opcion("laureles", opcionesSede[0].suscripcion, { ambiente: "prod" })];
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(PagoWompiSede, { opcionesIniciales: produccion, sede: { id: "laureles" }, consolidado: false })), /Pago de prueba/);
 });
