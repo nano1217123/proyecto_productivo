@@ -44,7 +44,7 @@ export function estadoUltimoPago(ultimo) {
 }
 
 // Mensaje tras conciliar el último intento con Wompi (POST /api/pagos/conciliar).
-export function mensajeConsulta({ pago, conciliacion, puede_reintentar: cerrado }, nombreSede) {
+export function mensajeConsulta({ pago, conciliacion }, nombreSede) {
   const vence = formatearFechaColombia(pago?.suscripcion?.vigente_hasta);
   if (conciliacion === "en_espera") {
     return { tono: "neutro", texto: "Este pago se consultó con Wompi hace unos segundos. Vuelve a intentarlo en un momento." };
@@ -57,16 +57,34 @@ export function mensajeConsulta({ pago, conciliacion, puede_reintentar: cerrado 
     return { tono: "error", texto: `El último pago ${pago.estado === "ERROR" ? "terminó con error" : "fue rechazado"}. La vigencia no cambió.` };
   }
   if (pago.estado === "ANULADO") return { tono: "error", texto: "El último pago fue anulado." };
-  if (!pago.transaccion_registrada && cerrado) {
-    return { tono: "neutro", texto: "Wompi no registra ningún pago para este intento: el checkout se cerró sin pagar. No se hizo ningún cobro." };
+  if (!pago.transaccion_registrada) {
+    return { tono: "neutro", texto: "Wompi aún no registra una transacción para este intento. Si completaste el pago, consulta de nuevo antes de pagar otra vez." };
   }
   return { tono: "neutro", texto: "Wompi todavía no confirma el resultado de este pago. Consulta de nuevo en unos segundos antes de iniciar otro." };
 }
 
+// Estado de la consulta del último pago: `aviso` es el mensaje de la última
+// consulta que respondió y `error`, aparte, el de la última que falló. Un
+// fallo no borra el aviso anterior ni recarga la vigencia.
+export function iniciarConsulta(previa, referencia) {
+  const misma = previa?.referencia === referencia ? previa : null;
+  return { referencia, aviso: misma?.aviso ?? null, error: null, cargando: true };
+}
+
+export function consultaRespondida(referencia, resultado, nombreSede) {
+  return { referencia, aviso: mensajeConsulta(resultado, nombreSede), error: null, cargando: false };
+}
+
+export function consultaFallida(previa, referencia, err) {
+  return { ...iniciarConsulta(previa, referencia), cargando: false,
+    error: err?.message || "No se pudo consultar el pago con Wompi. Intenta de nuevo." };
+}
+
 // «Último pago de la sede»: estado guardado y consulta a Wompi del mismo intento.
-function UltimoPago({ ultimo, aviso, bloqueado, onConsultar }) {
+export function UltimoPago({ ultimo, consulta, bloqueado, onConsultar }) {
   const estado = estadoUltimoPago(ultimo);
-  const cargando = Boolean(aviso?.cargando);
+  const cargando = Boolean(consulta?.cargando);
+  const aviso = consulta?.aviso;
   return (
     <div className="reports-last-payment mt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -86,8 +104,12 @@ function UltimoPago({ ultimo, aviso, bloqueado, onConsultar }) {
       {ultimo.estado === "PENDIENTE" && !aviso && (
         <p className="m-0 mt-2 text-xs text-[var(--muted)]">Consúltalo antes de iniciar otro pago para no pagar dos veces.</p>
       )}
-      {aviso && !cargando && (
-        <p role="status" className={`m-0 mt-3 rounded-lg border p-3 text-sm ${TONOS[aviso.tono]}`}>{aviso.texto}</p>
+      {/* Último resultado de Wompi; se mantiene mientras se consulta o si la consulta falla. */}
+      <p role="status" className={aviso ? `m-0 mt-3 rounded-lg border p-3 text-sm ${TONOS[aviso.tono]}` : "sr-only"}>
+        {aviso?.texto ?? (cargando ? "Consultando el pago con Wompi…" : "")}
+      </p>
+      {consulta?.error && (
+        <p role="alert" className={`m-0 mt-3 rounded-lg border p-3 text-sm ${TONOS.error}`}>{consulta.error}</p>
       )}
     </div>
   );
@@ -127,7 +149,7 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
   const opciones = opcionesIniciales ?? consultadas.opciones;
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState(null); // { slug, mensaje }
-  const [consulta, setConsulta] = useState(null); // { referencia, tono, texto, cargando }
+  const [consulta, setConsulta] = useState(null); // { referencia, aviso, error, cargando }
   const enviando = useRef(false);
 
   // Al volver desde Wompi con «Atrás», el navegador puede restaurar la página
@@ -154,14 +176,16 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
   async function consultarUltimoPago() {
     const ultimo = opcion?.ultimo_pago;
     if (!ultimo || consulta?.cargando) return;
-    setConsulta({ referencia: ultimo.referencia, cargando: true, tono: "neutro", texto: "Consultando el pago con Wompi…" });
+    const { referencia } = ultimo;
+    setConsulta((previa) => iniciarConsulta(previa, referencia));
     try {
-      const resultado = await paymentsApi.reconcilePayment(ultimo.referencia);
-      setConsulta({ referencia: ultimo.referencia, cargando: false, ...mensajeConsulta(resultado, sede?.nombre ?? opcion.gym_slug) });
+      const resultado = await paymentsApi.reconcilePayment(referencia);
+      setConsulta(consultaRespondida(referencia, resultado, sede?.nombre ?? opcion.gym_slug));
+      setRecargas((n) => n + 1); // vigencia y último pago actualizados
     } catch (err) {
-      setConsulta({ referencia: ultimo.referencia, cargando: false, tono: "error", texto: err.message || "No se pudo consultar el pago." });
+      // Se conserva el estado anterior: sin recargar y sin borrar el último aviso.
+      setConsulta((previa) => consultaFallida(previa, referencia, err));
     }
-    setRecargas((n) => n + 1); // vigencia y último pago actualizados
   }
 
   async function pagarConWompi() {
@@ -222,7 +246,7 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
 
       {!consolidado && opcion?.ultimo_pago && (
         <UltimoPago ultimo={opcion.ultimo_pago} bloqueado={procesando} onConsultar={consultarUltimoPago}
-          aviso={consulta?.referencia === opcion.ultimo_pago.referencia ? consulta : null} />
+          consulta={consulta?.referencia === opcion.ultimo_pago.referencia ? consulta : null} />
       )}
 
       {opcion && !opcion.disponible && !consolidado && (

@@ -176,7 +176,8 @@ test("en Membresías el pago queda debajo de las descargas, dentro del mismo pan
   assert.ok(vista.endsWith("</section></section>"));
 });
 
-const { estadoUltimoPago, mensajeConsulta } = bloque.default?.mensajeConsulta ? bloque.default : bloque;
+const { estadoUltimoPago, mensajeConsulta, iniciarConsulta, consultaRespondida, consultaFallida, UltimoPago } =
+  bloque.default?.mensajeConsulta ? bloque.default : bloque;
 const ultimoPendiente = { referencia: "jjgym-ref-1", estado: "PENDIENTE", creado_en: "2026-11-29T19:41:03.000Z", transaccion_registrada: false };
 
 test("Membresías muestra el último pago de la sede y permite consultarlo sin pagar de nuevo", () => {
@@ -205,7 +206,51 @@ test("estado y mensajes del último pago según la consulta a Wompi", () => {
   assert.match(m({ pago: pago({ estado: "APROBADO" }), conciliacion: "aplicado" }).texto, /^Pago aprobado: Power Laureles está vigente hasta el 29 de enero de 2027 a las 1:49\sp\.\sm\.$/);
   assert.equal(m({ pago: pago({ estado: "APROBADO" }), conciliacion: "aplicado" }).tono, "exito");
   assert.match(m({ pago: pago({ estado: "RECHAZADO", transaccion_registrada: true }), conciliacion: "aplicado" }).texto, /rechazado\. La vigencia no cambió/);
-  assert.match(m({ pago: pago(), conciliacion: "sin_cambios", puede_reintentar: true }).texto, /checkout se cerró sin pagar\. No se hizo ningún cobro/);
+  // Consulta correcta, pero Wompi aún no devuelve transacción (cerrado o retrasado: no se distingue).
+  for (const puede_reintentar of [true, false]) {
+    assert.equal(m({ pago: pago(), conciliacion: "sin_cambios", puede_reintentar }).texto,
+      "Wompi aún no registra una transacción para este intento. Si completaste el pago, consulta de nuevo antes de pagar otra vez.");
+  }
   assert.match(m({ pago: pago({ transaccion_registrada: true }), conciliacion: "sin_cambios", puede_reintentar: false }).texto, /todavía no confirma/);
   assert.match(m({ pago: pago(), conciliacion: "en_espera" }).texto, /hace unos segundos/);
+});
+
+test("una consulta fallida muestra el error aparte y conserva el estado anterior; la transacción posterior lo actualiza", () => {
+  const ref = ultimoPendiente.referencia;
+  const pago = (extra) => ({ referencia: ref, estado: "PENDIENTE", transaccion_registrada: false, suscripcion: { vigente_hasta: "2027-01-29T18:49:30.939Z" }, ...extra });
+  const render = (consulta, ultimo = ultimoPendiente) =>
+    renderToStaticMarkup(React.createElement(UltimoPago, { ultimo, consulta, bloqueado: false, onConsultar() {} }));
+
+  // 1. Consulta correcta sin transacción todavía.
+  let consulta = iniciarConsulta(null, ref);
+  assert.deepEqual([consulta.cargando, consulta.aviso, consulta.error], [true, null, null]);
+  consulta = consultaRespondida(ref, { pago: pago(), conciliacion: "sin_cambios", puede_reintentar: true }, "Power Laureles");
+  const sinTransaccion = render(consulta);
+  assert.match(sinTransaccion, /role="status"[^>]*>Wompi aún no registra una transacción para este intento\. Si completaste el pago, consulta de nuevo antes de pagar otra vez\.</);
+  assert.doesNotMatch(sinTransaccion, /role="alert"/);
+
+  // 2. La siguiente consulta falla: error aparte, se conserva el aviso anterior.
+  const previa = consulta;
+  consulta = iniciarConsulta(consulta, ref);
+  assert.equal(consulta.aviso, previa.aviso, "mientras consulta se mantiene el último aviso");
+  assert.match(render(consulta), /Consultando\.\.\.<\/button>[\s\S]*Wompi aún no registra/);
+  consulta = consultaFallida(consulta, ref, new Error("No se pudo consultar el pago con Wompi. Inténtalo más tarde."));
+  assert.deepEqual([consulta.cargando, consulta.aviso], [false, previa.aviso]);
+  const conError = render(consulta);
+  assert.match(conError, /role="status"[^>]*>Wompi aún no registra una transacción/);
+  assert.match(conError, /role="alert"[^>]*>No se pudo consultar el pago con Wompi\. Inténtalo más tarde\.</);
+  assert.match(conError, />Sin confirmar</, "el estado guardado del último pago no cambia");
+  assert.equal(consultaFallida(null, ref, {}).error, "No se pudo consultar el pago con Wompi. Intenta de nuevo.");
+
+  // 3. Una consulta posterior encuentra la transacción aprobada: aviso nuevo y sin error.
+  consulta = iniciarConsulta(consulta, ref);
+  assert.equal(consulta.error, null, "al reintentar se limpia el error");
+  consulta = consultaRespondida(ref, { pago: pago({ estado: "APROBADO", transaccion_registrada: true, suscripcion: { vigente_hasta: "2027-02-28T18:49:30.939Z" } }), conciliacion: "aplicado" }, "Power Laureles");
+  const aprobado = render(consulta, { ...ultimoPendiente, estado: "APROBADO", transaccion_registrada: true });
+  assert.match(aprobado, /role="status"[^>]*>Pago aprobado: Power Laureles está vigente hasta el 28 de febrero de 2027/);
+  assert.doesNotMatch(aprobado, /role="alert"|Wompi aún no registra/);
+  assert.match(aprobado, />Aprobado</);
+
+  // Otro intento: no hereda el aviso del anterior.
+  assert.equal(iniciarConsulta(consulta, "jjgym-otro").aviso, null);
 });

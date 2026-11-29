@@ -714,3 +714,46 @@ test("super_admin paga con Wompi una sede del catálogo: checkout firmado, cerra
   await esperar(403, api("POST", "/pagos/wompi/checkout", "adminB", { gymSlug: SEDE_P, montoEnCentavos: MONTO_SEDE }), "admin en sede ajena");
   await esperar(403, api("GET", "/pagos/opciones", "cliente"), "cliente");
 });
+
+test("consultar el último pago: sin transacción no cambia nada; cuando Wompi la registra, una consulta posterior extiende la vigencia una sola vez", async () => {
+  const { ESPERA_CONCILIACION_MS } = await import("../src/service/pagos.service.js");
+  const conciliar = (referencia: string) => api("POST", "/pagos/conciliar", "superAdmin", { referencia });
+  const ultimo = async () => (await esperar(200, api("GET", "/pagos/opciones", "superAdmin"), "opciones"))
+    .opciones.find((o: { gym_slug: string }) => o.gym_slug === SEDE_B);
+
+  const { pago } = await checkout("superAdmin", SEDE_B);
+  const ref = pago.referencia;
+  const vigenciaInicial = iso(await vigencia(SEDE_B));
+  const periodosIniciales = (await periodos(SEDE_B)).length;
+  const intentos = await prisma.pagoIntento.count();
+
+  // 1. Consulta correcta, pero Wompi aún no registra una transacción.
+  const sinTx = await esperar(200, conciliar(ref), "consulta sin transacción");
+  assert.deepEqual([sinTx.conciliacion, sinTx.pago.estado, sinTx.pago.transaccion_registrada], ["sin_cambios", "PENDIENTE", false]);
+  const opcion1 = await ultimo();
+  assert.deepEqual([opcion1.ultimo_pago.referencia, opcion1.ultimo_pago.estado, opcion1.ultimo_pago.transaccion_registrada], [ref, "PENDIENTE", false]);
+  assert.equal(iso(opcion1.suscripcion.vigente_hasta), vigenciaInicial);
+
+  // 2. Wompi registra la aprobación (sin webhook). Consultar enseguida no la aplica todavía.
+  const tx = transaccion(ref, "APPROVED", new Date(AHORA));
+  assert.equal((await esperar(200, conciliar(ref), "consulta inmediata")).conciliacion, "en_espera");
+  assert.equal(iso(await vigencia(SEDE_B)), vigenciaInicial);
+
+  // 3. Una consulta posterior la encuentra y extiende la vigencia.
+  await new Promise((r) => setTimeout(r, ESPERA_CONCILIACION_MS + 250));
+  const aplicada = await esperar(200, conciliar(ref), "consulta posterior");
+  assert.deepEqual([aplicada.conciliacion, aplicada.pago.estado, aplicada.pago.transaccion_registrada], ["aplicado", "APROBADO", true]);
+  const vigenciaNueva = iso(await vigencia(SEDE_B));
+  assert.ok(vigenciaNueva && (!vigenciaInicial || vigenciaNueva > vigenciaInicial));
+  assert.equal(iso(aplicada.pago.suscripcion.vigente_hasta), vigenciaNueva);
+
+  // 4. Más consultas y el webhook tardío no la vuelven a extender.
+  assert.equal((await esperar(200, conciliar(ref), "consulta repetida")).conciliacion, "no_necesaria");
+  assert.equal((await esperar(200, webhook(tx), "webhook tardío")).resultado, "duplicado");
+  const opcion2 = await ultimo();
+  assert.deepEqual([opcion2.ultimo_pago.estado, iso(opcion2.suscripcion.vigente_hasta)], ["APROBADO", vigenciaNueva]);
+  assert.equal(iso(await vigencia(SEDE_B)), vigenciaNueva);
+  assert.equal((await periodos(SEDE_B)).length, periodosIniciales + 1, "un solo período para este pago");
+  assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pago: { referencia: ref } } }), 1);
+  assert.equal(await prisma.pagoIntento.count(), intentos, "consultar no crea pagos");
+});
