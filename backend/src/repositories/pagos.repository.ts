@@ -108,6 +108,8 @@ const SELECT_SALIDA = {
   estado: true,
   creadoEn: true,
   actualizadoEn: true,
+  // Solo se expone si existe (transaccion_registrada), nunca el id.
+  wompiTransaccionId: true,
 } as const;
 
 type FilaSalida = {
@@ -122,6 +124,7 @@ type FilaSalida = {
   estado: string;
   creadoEn: Date;
   actualizadoEn: Date;
+  wompiTransaccionId: string | null;
 };
 
 function aSalida(pago: FilaSalida): PagoIntentoOutput {
@@ -137,6 +140,7 @@ function aSalida(pago: FilaSalida): PagoIntentoOutput {
     estado: pago.estado,
     creado_en: pago.creadoEn,
     actualizado_en: pago.actualizadoEn,
+    transaccion_registrada: pago.wompiTransaccionId !== null,
   };
 }
 

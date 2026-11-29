@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { HttpError } from "@/src/lib/api/httpClient";
 import { paymentsApi } from "../api/paymentsApi";
 import {
-  ESTADOS_PAGO,
+  presentacionResultado,
   esReferenciaValida,
   estadoSuscripcion,
   formatearCop,
@@ -93,13 +93,9 @@ const TONOS = {
   error: "border-[rgba(255,121,121,.42)] bg-[rgba(120,42,42,.18)] text-[#ff9898]",
 };
 
-const ETIQUETAS = {
-  PENDIENTE: "Pendiente",
-  APROBADO: "Aprobado",
-  RECHAZADO: "Rechazado",
-  ANULADO: "Anulado",
-  ERROR: "Error",
-};
+const FOCO = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7adff]";
+const BOTON_PRINCIPAL = `inline-block px-4 py-2.5 rounded-md border-0 bg-[#b56cff] text-white text-sm font-extrabold no-underline cursor-pointer hover:bg-[#a457f2] ${FOCO}`;
+const BOTON_SECUNDARIO = `inline-block px-4 py-2.5 rounded-md border border-[#41433f] bg-transparent text-[#d7adff] text-sm font-extrabold no-underline cursor-pointer hover:text-[#f2f4ef] ${FOCO}`;
 
 const formatoFecha = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium",
@@ -127,6 +123,11 @@ function PaymentResult() {
   const [pago, setPago] = useState(null);
   const [error, setError] = useState(null); // { tipo, mensaje }
   const [ronda, setRonda] = useState(0);
+  // Lo que confirmó la última conciliación con Wompi sobre este intento:
+  // cierre = no hay transacciones pendientes ni aprobadas (puede_reintentar);
+  // fallo = la consulta a Wompi falló. Sin conciliación, el cierre no está
+  // confirmado y no se ofrece un pago nuevo.
+  const [conciliacion, setConciliacion] = useState({ cierre: false, fallo: false });
   const inicioRef = useRef(0);
   // Zona del estado: recibe el foco al pulsar «Consultar de nuevo», porque
   // ese botón puede desaparecer mientras se consulta.
@@ -171,12 +172,18 @@ function PaymentResult() {
     async function conciliar() {
       ultimaConciliacion = Date.now();
       try {
-        const { pago: conciliado } = await paymentsApi.reconcilePayment(referencia, {
+        const respuesta = await paymentsApi.reconcilePayment(referencia, {
           signal: controlador.signal,
         });
-        return conciliado ?? null;
+        // en_espera: el backend no consultó a Wompi; no hay información nueva.
+        if (respuesta?.conciliacion !== "en_espera") {
+          setConciliacion({ cierre: respuesta?.puede_reintentar === true, fallo: false });
+        }
+        return respuesta?.pago ?? null;
       } catch (err) {
         if (err?.name === "AbortError") throw err;
+        // Sin respuesta de Wompi el estado vuelve a ser incierto.
+        setConciliacion({ cierre: false, fallo: true });
         return null;
       }
     }
@@ -254,8 +261,10 @@ function PaymentResult() {
     setRonda((n) => n + 1);
   }, []);
 
-  const info = pago ? ESTADOS_PAGO[pago.estado] : null;
   const consultando = fase === "consultando";
+  const vista = pago
+    ? presentacionResultado(pago, { consultando, cierreConfirmado: conciliacion.cierre, errorConciliacion: conciliacion.fallo })
+    : null;
 
   return (
     <main className="min-h-screen px-6 py-10 bg-[#171817] text-[#f2f4ef] flex items-center justify-center">
@@ -302,21 +311,17 @@ function PaymentResult() {
           </>
         )}
 
-        {pago && info && (
+        {pago && vista && (
           <>
             <span
-              className={`inline-block px-2.5 py-1 rounded border text-xs font-extrabold tracking-wide ${TONOS[info.tono]}`}
+              className={`inline-block px-2.5 py-1 rounded border text-xs font-extrabold tracking-wide ${TONOS[vista.tono]}`}
             >
-              {ETIQUETAS[pago.estado]}
+              {vista.etiqueta}
             </span>
             <h1 className="m-0 mt-3 text-3xl tracking-[-1px]" aria-live="polite">
-              {info.titulo}
+              {vista.titulo}
             </h1>
-            <p className="mt-3 text-[#a9afa7] leading-[1.55]">
-              {fase === "tiempo-agotado" && pago.estado === "PENDIENTE"
-                ? "Wompi todavía no confirma el resultado. Puede tardar unos minutos más; la confirmación llegará al servidor aunque cierres esta página."
-                : info.descripcion}
-            </p>
+            <p className="mt-3 text-[#a9afa7] leading-[1.55]">{vista.descripcion}</p>
             {pago.suscripcion && textoVigenciaSede(pago) && (
               <p className="mt-2 text-[#f2f4ef] leading-[1.55]" aria-live="polite">{textoVigenciaSede(pago)}</p>
             )}
@@ -352,15 +357,9 @@ function PaymentResult() {
               <dd className="m-0 font-mono text-xs break-all text-[#c8cbc5]">{pago.referencia}</dd>
             </dl>
 
+            {vista.nota && <p className="mt-4 text-sm text-[#c8cbc5] leading-[1.55]">{vista.nota}</p>}
             {consultando && pago.estado === "PENDIENTE" && (
-              <p className="mt-4 text-xs text-[#a9afa7]">Actualizando automáticamente...</p>
-            )}
-            {["RECHAZADO", "ERROR"].includes(pago.estado) && (
-              <p className="mt-4 text-xs text-[#a9afa7]">
-                {consultando
-                  ? "Si reintentaste el pago en Wompi, lo estamos verificando automáticamente durante unos minutos."
-                  : "Si reintentaste el pago en Wompi, pulsa «Consultar de nuevo» para verificarlo."}
-              </p>
+              <p className="mt-2 text-xs text-[#a9afa7]">Actualizando automáticamente...</p>
             )}
             {error && (
               <p role="alert" className="mt-4 text-sm text-[#ff9898]">{error.mensaje}</p>
@@ -371,33 +370,26 @@ function PaymentResult() {
 
         {!pago && referencia && <p className="mt-3 break-all text-sm text-[#a9afa7]">Referencia: {referencia}</p>}
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-          {(pago?.estado === "PENDIENTE" || fase === "tiempo-agotado" ||
-            (fase === "detenido" && error?.tipo === "red") ||
-            (pago && ["RECHAZADO", "ERROR"].includes(pago.estado) && fase !== "final")) && (
-            <button
-              type="button"
-              onClick={consultarDeNuevo}
-              className="px-4 py-2.5 rounded-md border-0 bg-[#b56cff] text-white text-sm font-extrabold cursor-pointer hover:bg-[#a457f2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7adff]"
-            >
-              Consultar de nuevo
+          {/* Con intento: la acción principal va primero y con botón relleno. */}
+          {pago && vista && vista.acciones.map((accion, i) => (accion.tipo === "consultar" ? (
+            <button key="consultar" type="button" onClick={consultarDeNuevo}
+              className={i === 0 ? BOTON_PRINCIPAL : BOTON_SECUNDARIO}>
+              {accion.texto}
             </button>
+          ) : (
+            <Link key={accion.href + accion.texto} href={accion.href} className={i === 0 ? BOTON_PRINCIPAL : BOTON_SECUNDARIO}>
+              {accion.texto}
+            </Link>
+          )))}
+          {/* Sin intento: errores de consulta, sesión o referencia. */}
+          {!pago && (fase === "tiempo-agotado" || (fase === "detenido" && error?.tipo === "red")) && (
+            <button type="button" onClick={consultarDeNuevo} className={BOTON_PRINCIPAL}>Consultar de nuevo</button>
           )}
           {error?.tipo === "sesion" && (
-            <Link href="/login" className="text-sm font-extrabold text-[#d7adff] no-underline rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7adff]">
-              Iniciar sesión
-            </Link>
+            <Link href="/login" className={BOTON_PRINCIPAL}>Iniciar sesión</Link>
           )}
-          {(pago?.estado === "APROBADO" || fase === "sin-referencia" ||
-            error?.tipo === "no-encontrado" ||
-            (pago && ["RECHAZADO", "ANULADO", "ERROR"].includes(pago.estado))) && (
-            <Link href="/dashboard/pagos" className="text-sm font-extrabold text-[#d7adff] no-underline hover:text-[#f2f4ef] rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7adff]">
-              {pago?.estado === "APROBADO" ? "Volver a la suscripción" : "Revisar opciones de pago"}
-            </Link>
-          )}
-          {pago?.gym_slug && (
-            <Link href="/dashboard?seccion=suscripcion" className="text-sm font-extrabold text-[#d7adff] no-underline hover:text-[#f2f4ef] rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7adff]">
-              Ver suscripciones de mis sedes
-            </Link>
+          {!pago && (fase === "sin-referencia" || error?.tipo === "no-encontrado") && (
+            <Link href="/dashboard/pagos" className={BOTON_SECUNDARIO}>Revisar opciones de pago</Link>
           )}
         </div>
       </div>

@@ -675,7 +675,7 @@ export function createPagosService(
         transaccionId: null,
       });
       if (!ESTADOS_CONCILIABLES.includes(consultable.estado as EstadoPago)) {
-        return { pago: await conVigencia(consultable), conciliacion: "no_necesaria" };
+        return { pago: await conVigencia(consultable), conciliacion: "no_necesaria", puede_reintentar: false };
       }
 
       if (!config.privateKey) {
@@ -688,7 +688,8 @@ export function createPagosService(
       const momento = ahora();
       const anterior = ultimaConciliacion.get(consultable.referencia);
       if (anterior !== undefined && momento - anterior < ESPERA_CONCILIACION_MS) {
-        return { pago: await conVigencia(consultable), conciliacion: "en_espera" };
+        // No se consultó a Wompi: no hay información nueva para cerrar el intento.
+        return { pago: await conVigencia(consultable), conciliacion: "en_espera", puede_reintentar: false };
       }
       ultimaConciliacion.set(consultable.referencia, momento);
       limpiarConciliacionesAntiguas(momento);
@@ -701,12 +702,19 @@ export function createPagosService(
         transacciones = await buscarTransacciones(intento.referencia);
       } catch (error) {
         console.error("No se pudieron buscar las transacciones en Wompi:", error);
+        // Un fallo no cuenta como consulta: se puede volver a intentar sin
+        // esperar (el límite por usuario de la ruta sigue aplicando).
+        ultimaConciliacion.delete(consultable.referencia);
         throw new AppError(502, "No se pudo consultar el pago con Wompi. Inténtalo más tarde.");
       }
 
       const elegida = elegirTransaccionParaConciliar(intento, transacciones);
       if (!elegida) {
-        return { pago: await conVigencia(consultable), conciliacion: "sin_cambios" };
+        return {
+          pago: await conVigencia(consultable),
+          conciliacion: "sin_cambios",
+          puede_reintentar: intentoCerrado(intento, transacciones),
+        };
       }
 
       const resultado = await verificarYAplicarTransaccion(
@@ -753,6 +761,7 @@ export function createPagosService(
       return {
         pago: await conVigencia(actualizado),
         conciliacion: resultado.resultado === "aplicado" ? "aplicado" : "sin_cambios",
+        puede_reintentar: intentoCerrado(final, transacciones),
       };
     },
   };
@@ -787,7 +796,29 @@ function elegirTransaccionParaConciliar(
   const finalizadas = candidatas
     .filter((t) => t.status !== "PENDING")
     .sort((a, b) => (b.finalizadaEn?.getTime() ?? 0) - (a.finalizadaEn?.getTime() ?? 0));
-  return finalizadas[0] ?? null;
+  if (finalizadas[0]) return finalizadas[0];
+  // Intento PENDIENTE sin transacción y Wompi solo tiene una PENDING (el
+  // webhook no llegó): se registra para que el intento deje de verse como un
+  // checkout sin completar.
+  if (intento.estado === "PENDIENTE" && !intento.wompiTransaccionId) {
+    return candidatas.find((t) => t.status === "PENDING") ?? null;
+  }
+  return null;
+}
+
+// true si Wompi listó para la referencia alguna transacción que aún puede
+// cobrar o ya cobró (PENDING o APPROVED), aunque su importe no coincida.
+function hayTransaccionEnCurso(referencia: string, transacciones: TransaccionWompi[]): boolean {
+  return transacciones.some((t) => t.reference === referencia && (t.status === "PENDING" || t.status === "APPROVED"));
+}
+
+// Un intento puede darse por cerrado (y ofrecer un pago nuevo) solo si la
+// consulta a Wompi que se acaba de hacer no muestra transacciones en curso y
+// el intento quedó rechazado, con error o pendiente sin ninguna transacción.
+function intentoCerrado(intento: PagoIntentoWebhook | null, transacciones: TransaccionWompi[]): boolean {
+  if (!intento || hayTransaccionEnCurso(intento.referencia, transacciones)) return false;
+  return intento.estado === "RECHAZADO" || intento.estado === "ERROR" ||
+    (intento.estado === "PENDIENTE" && !intento.wompiTransaccionId);
 }
 
 export type PagosService = ReturnType<typeof createPagosService>;
