@@ -98,3 +98,9 @@
 @media (min-width: 40rem) {
   .reports-site-payment-data { grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); }
 }
+.reports-last-payment {
+  padding: .75rem .85rem;
+  border: 1px solid #ffffff1d;
+  border-radius: .65rem;
+  background: #ffffff05;
+}

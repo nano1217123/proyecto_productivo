@@ -175,3 +175,37 @@ test("en Membresías el pago queda debajo de las descargas, dentro del mismo pan
   assert.equal((vista.match(/<\/section>/g) ?? []).length, 2);
   assert.ok(vista.endsWith("</section></section>"));
 });
+
+const { estadoUltimoPago, mensajeConsulta } = bloque.default?.mensajeConsulta ? bloque.default : bloque;
+const ultimoPendiente = { referencia: "jjgym-ref-1", estado: "PENDIENTE", creado_en: "2026-11-29T19:41:03.000Z", transaccion_registrada: false };
+
+test("Membresías muestra el último pago de la sede y permite consultarlo sin pagar de nuevo", () => {
+  const conUltimo = [opcion("laureles", opcionesSede[0].suscripcion, { ultimo_pago: ultimoPendiente })];
+  const vista = renderToStaticMarkup(React.createElement(PagoWompiSede, { opcionesIniciales: conUltimo, sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false }));
+  assert.match(vista, /Último pago de la sede/);
+  assert.match(vista, />Sin confirmar</);
+  assert.match(vista, /jjgym-ref-1/);
+  assert.match(vista, /<button type="button"[^>]*>Consultar último pago<\/button>/);
+  assert.doesNotMatch(vista, /<button[^>]* disabled=""[^>]*>Consultar último pago/);
+  assert.match(vista, /Consúltalo antes de iniciar otro pago/);
+  assert.ok(vista.indexOf("Último pago de la sede") > vista.indexOf("Importe a pagar"));
+  const consolidado = renderToStaticMarkup(React.createElement(PagoWompiSede, { opcionesIniciales: conUltimo, sede: { id: "laureles" }, consolidado: true }));
+  assert.doesNotMatch(consolidado, /Último pago de la sede/);
+  const sinUltimo = renderBloque({ sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false });
+  assert.doesNotMatch(sinUltimo, /Último pago de la sede|Consultar último pago/);
+});
+
+test("estado y mensajes del último pago según la consulta a Wompi", () => {
+  assert.equal(estadoUltimoPago(ultimoPendiente).etiqueta, "Sin confirmar");
+  assert.equal(estadoUltimoPago({ ...ultimoPendiente, transaccion_registrada: true }).etiqueta, "En proceso en Wompi");
+  assert.deepEqual(["APROBADO", "RECHAZADO", "ERROR", "ANULADO"].map((estado) => estadoUltimoPago({ ...ultimoPendiente, estado }).etiqueta),
+    ["Aprobado", "Rechazado", "Con error", "Anulado"]);
+  const pago = (extra) => ({ estado: "PENDIENTE", transaccion_registrada: false, suscripcion: { vigente_hasta: "2027-01-29T18:49:30.939Z" }, ...extra });
+  const m = (r) => mensajeConsulta(r, "Power Laureles");
+  assert.match(m({ pago: pago({ estado: "APROBADO" }), conciliacion: "aplicado" }).texto, /^Pago aprobado: Power Laureles está vigente hasta el 29 de enero de 2027 a las 1:49\sp\.\sm\.$/);
+  assert.equal(m({ pago: pago({ estado: "APROBADO" }), conciliacion: "aplicado" }).tono, "exito");
+  assert.match(m({ pago: pago({ estado: "RECHAZADO", transaccion_registrada: true }), conciliacion: "aplicado" }).texto, /rechazado\. La vigencia no cambió/);
+  assert.match(m({ pago: pago(), conciliacion: "sin_cambios", puede_reintentar: true }).texto, /checkout se cerró sin pagar\. No se hizo ningún cobro/);
+  assert.match(m({ pago: pago({ transaccion_registrada: true }), conciliacion: "sin_cambios", puede_reintentar: false }).texto, /todavía no confirma/);
+  assert.match(m({ pago: pago(), conciliacion: "en_espera" }).texto, /hace unos segundos/);
+});

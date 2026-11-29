@@ -493,7 +493,10 @@ export function createPagosService(
         const sedes = rolPagador === "super_admin"
           ? SEDES.map((s) => s.slug)
           : await repository.findSedesAdministradas(usuarioId);
-        const vigencias = await repository.findSuscripcionesSede(sedes);
+        const [vigencias, ultimos] = await Promise.all([
+          repository.findSuscripcionesSede(sedes),
+          repository.findUltimosIntentosSede(sedes),
+        ]);
         const momento = new Date(ahora());
         return sedes.map((gymSlug) => {
           const vigenteHasta = vigencias.get(gymSlug) ?? null;
@@ -504,6 +507,7 @@ export function createPagosService(
               estado: estadoSuscripcionSede(vigenteHasta, momento),
               vigente_hasta: vigenteHasta,
             },
+            ultimo_pago: ultimos.get(gymSlug) ?? null,
           };
         });
       }

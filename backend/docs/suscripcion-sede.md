@@ -103,6 +103,7 @@ El super administrador paga la suscripción de cualquier sede desde Reportes →
 - **Permisos acotados:** `super_admin` entra en `/opciones`, `/wompi/checkout`, `/estado` y `/conciliar` (`ROLES_CHECKOUT`), pero el plan lo fija el backend: siempre `suscripcion_sede` y solo para una sede del catálogo (`lib/sedes.ts`). Sin sede responde 400 y con una sede inexistente, 404. No puede iniciar pagos de `suscripcion_particular` ni de otros planes. Consulta y concilia los pagos de sede de cualquier sede del catálogo.
 - **Admin y usuario particular sin cambios:** el admin sigue pagando solo las sedes que tiene asignadas (403 en las demás) y ve en su panel la vigencia que deja un pago del super_admin.
 - **Retorno:** la página de resultado lleva al super_admin de vuelta a `/dashboard/reportes?categoria=membresias&gym=<sede>`.
+- **Último pago de la sede:** `GET /api/pagos/opciones` incluye en cada opción de sede `ultimo_pago` (referencia, estado, fecha y si Wompi registró una transacción; nunca el id), que corresponde al último intento de Wompi de esa sede. Los simulados no cuentan. En Membresías, «Consultar último pago» concilia ese mismo intento con `POST /api/pagos/conciliar` y recarga la vigencia, sin crear otro pago. Sirve cuando el webhook no llega o Wompi no devuelve a JJ GYM, por ejemplo en local (`localhost` no admite `redirect-url`). También indica si el checkout se cerró sin pagar. El admin ve el mismo dato en sus opciones.
 
 ## Simulación de pagos (solo backend, desarrollo o ensayo)
 

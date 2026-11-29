@@ -27,6 +27,72 @@ export function precioPlan(opcion) {
   return `${formatoUsd.format(opcion.precio_usd_centavos / 100)} USD/${nombrePeriodo(opcion.periodo)}`;
 }
 
+// Estado del último intento de la sede, tal como lo guarda el backend.
+export function estadoUltimoPago(ultimo) {
+  if (!ultimo) return null;
+  if (ultimo.estado === "PENDIENTE") {
+    return ultimo.transaccion_registrada
+      ? { etiqueta: "En proceso en Wompi", tono: "neutro" }
+      : { etiqueta: "Sin confirmar", tono: "neutro" };
+  }
+  return {
+    APROBADO: { etiqueta: "Aprobado", tono: "exito" },
+    RECHAZADO: { etiqueta: "Rechazado", tono: "error" },
+    ERROR: { etiqueta: "Con error", tono: "error" },
+    ANULADO: { etiqueta: "Anulado", tono: "error" },
+  }[ultimo.estado] ?? { etiqueta: ultimo.estado, tono: "neutro" };
+}
+
+// Mensaje tras conciliar el último intento con Wompi (POST /api/pagos/conciliar).
+export function mensajeConsulta({ pago, conciliacion, puede_reintentar: cerrado }, nombreSede) {
+  const vence = formatearFechaColombia(pago?.suscripcion?.vigente_hasta);
+  if (conciliacion === "en_espera") {
+    return { tono: "neutro", texto: "Este pago se consultó con Wompi hace unos segundos. Vuelve a intentarlo en un momento." };
+  }
+  if (pago.estado === "APROBADO") {
+    // La fecha termina en «p. m.»: no se añade otro punto después.
+    return { tono: "exito", texto: vence ? `Pago aprobado: ${nombreSede} está vigente hasta el ${vence}` : `Pago aprobado: ${nombreSede} quedó al día.` };
+  }
+  if (pago.estado === "RECHAZADO" || pago.estado === "ERROR") {
+    return { tono: "error", texto: `El último pago ${pago.estado === "ERROR" ? "terminó con error" : "fue rechazado"}. La vigencia no cambió.` };
+  }
+  if (pago.estado === "ANULADO") return { tono: "error", texto: "El último pago fue anulado." };
+  if (!pago.transaccion_registrada && cerrado) {
+    return { tono: "neutro", texto: "Wompi no registra ningún pago para este intento: el checkout se cerró sin pagar. No se hizo ningún cobro." };
+  }
+  return { tono: "neutro", texto: "Wompi todavía no confirma el resultado de este pago. Consulta de nuevo en unos segundos antes de iniciar otro." };
+}
+
+// «Último pago de la sede»: estado guardado y consulta a Wompi del mismo intento.
+function UltimoPago({ ultimo, aviso, bloqueado, onConsultar }) {
+  const estado = estadoUltimoPago(ultimo);
+  const cargando = Boolean(aviso?.cargando);
+  return (
+    <div className="reports-last-payment mt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="m-0 text-sm font-bold">Último pago de la sede</p>
+          <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--muted)]">
+            <span className={`rounded border px-2 py-0.5 text-xs font-extrabold ${TONOS[estado.tono]}`}>{estado.etiqueta}</span>
+            <span>Iniciado el {formatearFechaColombia(ultimo.creado_en)}</span>
+            <span className="break-all font-mono text-xs">{ultimo.referencia}</span>
+          </p>
+        </div>
+        <button type="button" onClick={onConsultar} disabled={cargando || bloqueado} aria-busy={cargando}
+          className="min-h-11 rounded-lg border border-[#41463f] bg-[#151714] px-4 py-2 font-semibold text-[var(--ink)] enabled:cursor-pointer enabled:hover:bg-[var(--green-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lime)] disabled:cursor-not-allowed disabled:opacity-60">
+          {cargando ? "Consultando..." : "Consultar último pago"}
+        </button>
+      </div>
+      {ultimo.estado === "PENDIENTE" && !aviso && (
+        <p className="m-0 mt-2 text-xs text-[var(--muted)]">Consúltalo antes de iniciar otro pago para no pagar dos veces.</p>
+      )}
+      {aviso && !cargando && (
+        <p role="status" className={`m-0 mt-3 rounded-lg border p-3 text-sm ${TONOS[aviso.tono]}`}>{aviso.texto}</p>
+      )}
+    </div>
+  );
+}
+
 function textoVencimiento(suscripcion) {
   const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
   if (!vence) return "Sin pagos aprobados";
@@ -61,6 +127,7 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
   const opciones = opcionesIniciales ?? consultadas.opciones;
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState(null); // { slug, mensaje }
+  const [consulta, setConsulta] = useState(null); // { referencia, tono, texto, cargando }
   const enviando = useRef(false);
 
   // Al volver desde Wompi con «Atrás», el navegador puede restaurar la página
@@ -82,6 +149,20 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
   const tasa = formatearTasa(opcion?.tasa_usd_cop);
   const fallo = error?.slug === slug ? error.mensaje : "";
   const puedePagar = Boolean(opcion?.disponible) && !procesando;
+
+  // Concilia con Wompi el último intento de la sede: no crea otro pago.
+  async function consultarUltimoPago() {
+    const ultimo = opcion?.ultimo_pago;
+    if (!ultimo || consulta?.cargando) return;
+    setConsulta({ referencia: ultimo.referencia, cargando: true, tono: "neutro", texto: "Consultando el pago con Wompi…" });
+    try {
+      const resultado = await paymentsApi.reconcilePayment(ultimo.referencia);
+      setConsulta({ referencia: ultimo.referencia, cargando: false, ...mensajeConsulta(resultado, sede?.nombre ?? opcion.gym_slug) });
+    } catch (err) {
+      setConsulta({ referencia: ultimo.referencia, cargando: false, tono: "error", texto: err.message || "No se pudo consultar el pago." });
+    }
+    setRecargas((n) => n + 1); // vigencia y último pago actualizados
+  }
 
   async function pagarConWompi() {
     if (enviando.current || !opcion?.disponible) return;
@@ -137,6 +218,11 @@ export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) 
           {consultadas.error || (!opciones ? "Cargando el importe de la suscripción…"
             : slug ? "Esta sede no admite pagos de suscripción." : "Elige una sede para pagar su suscripción.")}
         </p>
+      )}
+
+      {!consolidado && opcion?.ultimo_pago && (
+        <UltimoPago ultimo={opcion.ultimo_pago} bloqueado={procesando} onConsultar={consultarUltimoPago}
+          aviso={consulta?.referencia === opcion.ultimo_pago.referencia ? consulta : null} />
       )}
 
       {opcion && !opcion.disponible && !consolidado && (

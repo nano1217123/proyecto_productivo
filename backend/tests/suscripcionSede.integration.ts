@@ -674,6 +674,19 @@ test("super_admin paga con Wompi una sede del catálogo: checkout firmado, cerra
   assert.deepEqual([cerrado.conciliacion, cerrado.puede_reintentar, cerrado.pago.estado], ["sin_cambios", true, "PENDIENTE"]);
   assert.deepEqual(await vigencias(), antes);
 
+  // Membresías puede consultar ese último intento sin crear otro: /opciones lo
+  // expone por sede (sin el id de la transacción) y nunca muestra simulados.
+  const ultimo = async (cuenta: Cuenta, sede: string) =>
+    (await esperar(200, api("GET", "/pagos/opciones", cuenta), `opciones ${cuenta}`)).opciones.find((o: { gym_slug: string }) => o.gym_slug === sede).ultimo_pago;
+  const intentosConsulta = await prisma.pagoIntento.count();
+  const pendienteB = await ultimo("superAdmin", SEDE_B);
+  assert.deepEqual([pendienteB.referencia, pendienteB.estado, pendienteB.transaccion_registrada], [ref, "PENDIENTE", false]);
+  assert.equal("wompi_transaccion_id" in pendienteB, false);
+  assert.equal((await ultimo("adminB", SEDE_B)).referencia, ref, "el admin de la sede ve el mismo intento");
+  const ultimoL = await ultimo("superAdmin", SEDE_L);
+  assert.ok(ultimoL && !ultimoL.referencia.startsWith("sim-"), "los pagos simulados no cuentan como último intento");
+  assert.equal(await prisma.pagoIntento.count(), intentosConsulta, "consultar el último intento no crea pagos");
+
   // Quien no administra la sede no ve el intento; el admin de la sede sí.
   for (const cuenta of ["adminP", "particular"] as const) await esperar(404, api("GET", `/pagos/estado?referencia=${ref}`, cuenta), `estado como ${cuenta}`);
   await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "adminB"), "admin de la sede");
@@ -692,6 +705,8 @@ test("super_admin paga con Wompi una sede del catálogo: checkout firmado, cerra
   assert.deepEqual([nuevos[0].wompiTransaccionId, iso(nuevos[0].hasta)], [tx.id, despues[SEDE_B]]);
   const estado = (await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "superAdmin"), "estado aprobado")).pago;
   assert.deepEqual([estado.estado, iso(estado.suscripcion.vigente_hasta)], ["APROBADO", despues[SEDE_B]]);
+  const aprobadoB = await ultimo("superAdmin", SEDE_B);
+  assert.deepEqual([aprobadoB.referencia, aprobadoB.estado, aprobadoB.transaccion_registrada], [ref, "APROBADO", true]);
 
   // El admin de la sede ve la vigencia nueva y conserva su propio flujo.
   const opcionB = (await esperar(200, api("GET", "/pagos/opciones", "adminB"), "opciones del admin")).opciones;
