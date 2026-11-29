@@ -4,6 +4,7 @@ import test from "node:test";
 import { createInvitacionClienteService } from "../src/service/invitacionCliente.service.js";
 
 const operacionesAdministrativas = {
+  async canjear(): Promise<never> { assert.fail("Canje inesperado"); },
   async listarParaAdmin(): Promise<null> { return null; },
   async revocarParaAdmin(): Promise<"sin_permiso"> { return "sin_permiso"; },
 };

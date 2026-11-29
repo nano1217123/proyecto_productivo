@@ -9,6 +9,10 @@ function hashCodigo(codigo: string): string {
   return createHash("sha256").update(codigo).digest("hex");
 }
 
+function esCodigoValido(codigo: unknown): codigo is string {
+  return typeof codigo === "string" && codigo.length === 32 && /^[A-Za-z0-9_-]+$/.test(codigo);
+}
+
 function validarSede(gymSlug: string) {
   if (!esSedeValida(gymSlug)) throw new AppError(404, "Sede no encontrada.");
 }
@@ -56,15 +60,18 @@ export function createInvitacionClienteService(repository: typeof invitacionClie
     },
 
     async consultar(codigo: unknown) {
-      if (typeof codigo !== "string" || codigo.length !== 32 || !/^[A-Za-z0-9_-]+$/.test(codigo)) {
-        return null;
-      }
+      if (!esCodigoValido(codigo)) return null;
 
       const invitacion = await repository.buscarVigente(hashCodigo(codigo), new Date());
       if (!invitacion) return null;
 
       const sede = SEDES.find(({ slug }) => slug === invitacion.gymSlug);
       return sede ? { sede, venceEn: invitacion.venceEn } : null;
+    },
+
+    async canjear(usuarioId: string, codigo: unknown) {
+      if (!esCodigoValido(codigo)) throw new AppError(404, "La invitación no está disponible.");
+      return repository.canjear(usuarioId, hashCodigo(codigo));
     },
   };
 }

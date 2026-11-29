@@ -48,14 +48,25 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-async function cuenta(tipoUsuario: string, gymSlug?: string) {
+async function crearCuenta(tipoUsuario: string, opciones: {
+  administra?: string;
+  miembro?: string;
+  verificado?: boolean;
+} = {}) {
   const idusuario = randomUUID();
   const correo = `${idusuario}@example.test`;
   await prisma.usuario.create({ data: {
     idusuario, correo, tipoUsuario, nombres: "QA", apellidos: "Local",
-    adminSedes: gymSlug ? { create: { gymSlug } } : undefined,
+    emailVerified: opciones.verificado ?? false,
+    adminSedes: opciones.administra ? { create: { gymSlug: opciones.administra } } : undefined,
+    miembroSede: opciones.miembro ? { create: { gymSlug: opciones.miembro } } : undefined,
   } });
-  return `access_token=${signAccessToken({ sub: idusuario, email: correo })}`;
+  const cookie = `access_token=${signAccessToken({ sub: idusuario, email: correo })}`;
+  return { idusuario, cookie };
+}
+
+async function cuenta(tipoUsuario: string, gymSlug?: string) {
+  return (await crearCuenta(tipoUsuario, { administra: gymSlug })).cookie;
 }
 
 function request(path: string, method: string, cookie?: string, body?: unknown) {
@@ -140,4 +151,104 @@ test("gestiona invitaciones por sede y consulta códigos sin consumirlos", async
     await respuesta.arrayBuffer();
   }
   assert.equal(status, 429);
+});
+
+async function prepararCanje() {
+  const { cookie } = await crearCuenta("admin", { administra: "jj-poblado", verificado: true });
+  return async () => {
+    const respuesta = await request("/sedes/jj-poblado/invitaciones", "POST", cookie);
+    assert.equal(respuesta.status, 201);
+    const { invitacion } = await respuesta.json();
+    return invitacion as { id: string; codigo: string };
+  };
+}
+
+function canjear(codigo: string, cookie?: string) {
+  return request("/invitaciones/canje", "POST", cookie, {
+    codigo, gymSlug: "power-laureles", usuarioId: randomUUID(), rol: "admin",
+  });
+}
+
+test("canjea para la cuenta autenticada, conserva sus datos y permite repetir el canje", async () => {
+  const invitar = await prepararCanje();
+  const { id, codigo } = await invitar();
+  const { idusuario, cookie } = await crearCuenta("usuario_particular", { verificado: true });
+  const rutina = await prisma.rutina.create({
+    data: { id: randomUUID(), usuarioId: idusuario, nombre: "Rutina anterior" },
+  });
+  const entrenamiento = await prisma.entrenamiento.create({
+    data: { id: randomUUID(), usuarioId: idusuario, notas: "Historial", sesion: { completada: true } },
+  });
+  const progreso = await prisma.metricaDiaria.create({
+    data: { usuarioId: idusuario, pesoActualKg: 70, vasosAgua: 3 },
+  });
+
+  assert.equal((await canjear(codigo)).status, 401);
+  const respuesta = await canjear(codigo, cookie);
+  assert.equal(respuesta.status, 200);
+  assert.equal(respuesta.headers.get("cache-control"), "no-store");
+  assert.equal(respuesta.headers.get("set-cookie"), null);
+  assert.deepEqual(await respuesta.json(), { canje: { estado: "canjeada", gymSlug: "jj-poblado" } });
+  const perfil = await request("/perfil", "GET", cookie);
+  assert.equal(perfil.status, 200);
+  assert.equal((await perfil.json()).profile.tipo_usuario, "cliente");
+  assert.equal((await prisma.miembroSede.findUniqueOrThrow({ where: { usuarioId: idusuario } })).gymSlug, "jj-poblado");
+  assert.deepEqual(await prisma.rutina.findUnique({ where: { id: rutina.id } }), rutina);
+  assert.deepEqual(await prisma.entrenamiento.findUnique({ where: { id: entrenamiento.id } }), entrenamiento);
+  assert.deepEqual(await prisma.metricaDiaria.findUnique({ where: { id: progreso.id } }), progreso);
+  const usada = await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } });
+  assert.equal(usada.canjeadoPor, idusuario);
+  assert.ok(usada.canjeadoEn);
+
+  const repetida = await canjear(codigo, cookie);
+  assert.equal(repetida.status, 200);
+  assert.deepEqual(await repetida.json(), { canje: { estado: "ya_canjeada", gymSlug: "jj-poblado" } });
+  assert.equal(await prisma.auditoriaRol.count({ where: { usuarioId: idusuario, motivo: "canje_invitacion" } }), 1);
+
+  const distinta = await invitar();
+  const mismaSede = await canjear(distinta.codigo, cookie);
+  assert.equal(mismaSede.status, 409);
+  assert.match((await mismaSede.json()).message, /esta sede/);
+  assert.equal((await prisma.invitacionCliente.findUniqueOrThrow({ where: { id: distinta.id } })).canjeadoEn, null);
+});
+
+test("rechaza cuentas no elegibles e invitaciones vencidas o revocadas", async () => {
+  const invitar = await prepararCanje();
+  const { id, codigo } = await invitar();
+  const sinVerificar = await crearCuenta("usuario_particular");
+  const admin = await crearCuenta("admin", { verificado: true });
+  const superAdmin = await crearCuenta("super_admin", { verificado: true });
+  for (const { cookie } of [sinVerificar, admin, superAdmin]) {
+    assert.equal((await canjear(codigo, cookie)).status, 403);
+  }
+  const otraSede = await crearCuenta("cliente", { verificado: true, miembro: "power-laureles" });
+  const respuesta = await canjear(codigo, otraSede.cookie);
+  assert.equal(respuesta.status, 409);
+  assert.match((await respuesta.json()).message, /otra sede/);
+  assert.equal((await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } })).canjeadoEn, null);
+
+  const elegible = await crearCuenta("usuario_particular", { verificado: true });
+  const revocada = await invitar();
+  await prisma.invitacionCliente.update({ where: { id }, data: { venceEn: new Date(0) } });
+  await prisma.invitacionCliente.update({ where: { id: revocada.id }, data: { revocadoEn: new Date() } });
+  for (const invalido of [codigo, revocada.codigo, "inválido"]) {
+    assert.equal((await canjear(invalido, elegible.cookie)).status, 404);
+  }
+  assert.equal(await prisma.miembroSede.count({ where: { usuarioId: elegible.idusuario } }), 0);
+});
+
+test("solo una cuenta canjea un código bajo concurrencia", async () => {
+  const invitar = await prepararCanje();
+  const { id, codigo } = await invitar();
+  const cuentas = await Promise.all([
+    crearCuenta("usuario_particular", { verificado: true }),
+    crearCuenta("usuario_particular", { verificado: true }),
+  ]);
+  const respuestas = await Promise.all(cuentas.map(({ cookie }) => canjear(codigo, cookie)));
+  assert.deepEqual(respuestas.map(({ status }) => status).sort(), [200, 404]);
+  const ganador = cuentas[respuestas.findIndex(({ status }) => status === 200)];
+  const perdedor = cuentas.find(({ idusuario }) => idusuario !== ganador.idusuario)!;
+  assert.equal((await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } })).canjeadoPor, ganador.idusuario);
+  assert.equal(await prisma.miembroSede.count({ where: { usuarioId: { in: cuentas.map(({ idusuario }) => idusuario) } } }), 1);
+  assert.equal((await prisma.usuario.findUniqueOrThrow({ where: { idusuario: perdedor.idusuario } })).tipoUsuario, "usuario_particular");
 });

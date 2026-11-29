@@ -23,13 +23,14 @@ const gestionLimiter = rateLimit({
 });
 
 const sede = "/sedes/:slug/invitaciones";
-invitacionClienteRouter.use([sede, "/invitaciones/consulta"], (_req, res, next) => {
+invitacionClienteRouter.use([sede, "/invitaciones/consulta", "/invitaciones/canje"], (_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
 
 // El código viaja en el cuerpo para mantenerlo fuera de las URLs del API.
 invitacionClienteRouter.post("/invitaciones/consulta", consultaLimiter, c.consultar);
+invitacionClienteRouter.post("/invitaciones/canje", requireAuth, gestionLimiter, c.canjear);
 invitacionClienteRouter.post(sede, requireAuth, gestionLimiter, c.crear);
 invitacionClienteRouter.get(sede, requireAuth, gestionLimiter, c.listar);
 invitacionClienteRouter.delete(`${sede}/:id`, requireAuth, gestionLimiter, c.revocar);

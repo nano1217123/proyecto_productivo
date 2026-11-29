@@ -29,4 +29,10 @@ export const invitacionClienteController = {
     if (!invitacion) throw new AppError(404, "La invitación no está disponible.");
     res.json({ invitacion });
   }),
+
+  canjear: asyncHandler(async (req, res) => {
+    if (!req.is("application/json")) throw new AppError(415, "Envía el código en formato JSON.");
+    const canje = await service.canjear(req.userId!, req.body?.codigo);
+    res.json({ canje });
+  }),
 };
