@@ -87,28 +87,26 @@ test("con una sede designada, solo esa sede se ofrece, se cobra y recibe vigenci
     pagosPrueba: { tipo: "una" as const, sede: "fit-belen" } };
   const servicio = createPagosService(repo, config, () => "jjgym-nueva", async () => aprobada as never, async () => [aprobada] as never);
 
-  const opciones = await servicio.listarOpciones("u", "super_admin");
-  assert.deepEqual(opciones.map((o) => [o.gym_slug, o.disponible, o.ambiente]),
-    [["jj-poblado", false, "test"], ["power-laureles", false, "test"], ["fit-belen", true, "test"]]);
+  const opciones = await servicio.listarOpciones("u", "admin");
+  assert.deepEqual(opciones.map((o) => [o.gym_slug, o.disponible, o.ambiente]), [["jj-poblado", false, "test"], ["fit-belen", true, "test"]]);
   assert.match(opciones[0].motivo_no_disponible!, /solo están habilitados para la sede de demostración \(Fit Lab Belén\)/);
-  const delAdmin = await servicio.listarOpciones("u", "admin");
-  assert.deepEqual(delAdmin.map((o) => [o.gym_slug, o.disponible]), [["jj-poblado", false], ["fit-belen", true]]);
-
-  for (const rol of ["super_admin", "admin"] as const) {
-    await assert.rejects(servicio.iniciarCheckoutWompi("u", undefined, rol, { gymSlug: "jj-poblado", montoEnCentavos: 60_000_000 }),
-      { statusCode: 403, message: /sede de demostración/ }, rol);
-  }
+  await assert.rejects(servicio.iniciarCheckoutWompi("u", undefined, "admin", { gymSlug: "jj-poblado", montoEnCentavos: 60_000_000 }),
+    { statusCode: 403, message: /sede de demostración/ });
+  // super_admin no inicia pagos ni ve opciones de pago.
+  await assert.rejects(servicio.iniciarCheckoutWompi("u", undefined, "super_admin", { gymSlug: "fit-belen", montoEnCentavos: 60_000_000 }), { statusCode: 403 });
+  await assert.rejects(servicio.listarOpciones("u", "super_admin"), { statusCode: 403 });
   assert.ok(!llamadas.includes("crearIntento"), "una sede no designada no crea intentos");
-  const { checkoutUrl } = await servicio.iniciarCheckoutWompi("u", undefined, "super_admin", { gymSlug: "fit-belen", montoEnCentavos: 60_000_000 });
+  const { checkoutUrl } = await servicio.iniciarCheckoutWompi("u", undefined, "admin", { gymSlug: "fit-belen", montoEnCentavos: 60_000_000 });
   assert.match(checkoutUrl, /^https:\/\/checkout\.wompi\.co\/p\/\?/);
   assert.ok(llamadas.includes("crearIntento"));
 
   // Un intento de otra sede (por ejemplo, creado antes) no recibe vigencia aunque Wompi lo apruebe.
-  await assert.rejects(servicio.conciliarPago("u", "super_admin", { referencia: "jjgym-ajena" }), { statusCode: 409, message: /sede de demostración/ });
+  await assert.rejects(servicio.conciliarPago("u", "admin", { referencia: "jjgym-ajena" }), { statusCode: 409, message: /sede de demostración/ });
+  await assert.rejects(servicio.conciliarPago("u", "super_admin", { referencia: "jjgym-ajena" }), { statusCode: 403 });
   assert.ok(!llamadas.includes("aplicarEstadoWompi"), "no se aplica ninguna aprobación a una sede no designada");
 
   // Base compartida sin sede designada: ninguna sede.
   const cerrado = createPagosService(repo, { ...config, pagosPrueba: { tipo: "ninguna" as const, motivo: "sin sede" } });
-  assert.ok((await cerrado.listarOpciones("u", "super_admin")).every((o) => !o.disponible && o.motivo_no_disponible === "sin sede"));
-  await assert.rejects(cerrado.iniciarCheckoutWompi("u", undefined, "super_admin", { gymSlug: "fit-belen", montoEnCentavos: 60_000_000 }), { statusCode: 403 });
+  assert.ok((await cerrado.listarOpciones("u", "admin")).every((o) => !o.disponible && o.motivo_no_disponible === "sin sede"));
+  await assert.rejects(cerrado.iniciarCheckoutWompi("u", undefined, "admin", { gymSlug: "fit-belen", montoEnCentavos: 60_000_000 }), { statusCode: 403 });
 });

@@ -181,14 +181,9 @@ export function esEstadoFinal(estado) {
   return estado in ESTADOS_PAGO && estado !== "PENDIENTE";
 }
 
-// Dónde se paga: Reportes → Membresías (con la sede elegida) para
-// super_admin, el panel de suscripciones de sedes para un admin y la página
+// Dónde se paga: el panel de suscripciones de sedes para un admin, la página
 // de pagos para el usuario particular.
-function destinoPagos(pago, rol) {
-  if (pago?.gym_slug && rol === "super_admin") {
-    const params = new URLSearchParams({ categoria: "membresias", gym: pago.gym_slug });
-    return { href: `/dashboard/reportes?${params}`, volver: "Volver a Reportes → Membresías" };
-  }
+function destinoPagos(pago) {
   return pago?.gym_slug
     ? { href: "/dashboard?seccion=suscripcion", volver: "Ver suscripciones de mis sedes" }
     : { href: "/dashboard/pagos", volver: "Volver a la suscripción" };
@@ -204,8 +199,8 @@ function destinoPagos(pago, rol) {
 //   que no hay transacciones pendientes ni aprobadas (puede_reintentar). Solo
 //   entonces se ofrece «Intentar el pago de nuevo».
 // - `errorConciliacion`: la última consulta a Wompi falló.
-export function presentacionResultado(pago, { consultando = false, cierreConfirmado = false, errorConciliacion = false, rol } = {}) {
-  const destino = destinoPagos(pago, rol);
+export function presentacionResultado(pago, { consultando = false, cierreConfirmado = false, errorConciliacion = false } = {}) {
+  const destino = destinoPagos(pago);
   const consultar = { tipo: "consultar", texto: "Consultar de nuevo" };
   const reintentar = { tipo: "enlace", texto: "Intentar el pago de nuevo", href: destino.href };
   const volver = { tipo: "enlace", texto: destino.volver, href: destino.href };

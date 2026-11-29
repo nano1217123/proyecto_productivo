@@ -9,7 +9,6 @@ import ReviewsReportTab from "@/src/features/reviews/components/ReviewsReportTab
 import { accesoReportes } from "./reportAccess.js";
 import { campoReporte, panelReporte } from "./ReportActions.jsx";
 import { HomeIcon } from "../dashboard/components/HomePanel.jsx";
-import PagoWompiSede from "./PagoWompiSede.jsx";
 
 function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   const { sedes, nombreSede, error, cargando } = useSedes();
@@ -29,16 +28,9 @@ function ReportePorSede({ perfil, desdePanel, membresias = false }) {
       </select>
     </label>
   );
-  // «Pago de la sede» con Wompi: solo super_admin y solo en Membresías; usa
-  // la sede del selector y se deshabilita con el alcance consolidado.
-  const pagoSede = membresias && permisos.pagoSedes && (
-    <PagoWompiSede sede={sede} consolidado={permisos.consolidado && alcance === "consolidado"} />
-  );
   return (
     <ReviewsReportTab sede={sede} selectorSede={selectorSede} errorSedes={error} cargandoSedes={cargando}
-      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance}>
-      {pagoSede}
-    </ReviewsReportTab>
+      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance} />
   );
 }
 
