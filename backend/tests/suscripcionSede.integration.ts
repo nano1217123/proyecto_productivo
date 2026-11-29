@@ -465,7 +465,7 @@ test("simular pago aprobado (solo super_admin): misma lógica que Wompi y reproc
   for (const cuenta of ["adminL", "particular"] as const) {
     assert.equal("simulacion" in (await esperar(200, api("GET", "/pagos/opciones", cuenta), `opciones ${cuenta}`)), false);
   }
-  // Estado para la tarjeta de Reportes: todas las sedes del catálogo.
+  // Estado de la simulación: todas las sedes del catálogo.
   const estado = await esperar(200, api("GET", "/pagos/simulacion", "superAdmin"), "estado de la simulación");
   assert.deepEqual(estado.sedes.map((s: { gym_slug: string }) => s.gym_slug), [SEDE_P, SEDE_L, SEDE_B]);
   assert.equal(iso(estado.sedes.find((s: { gym_slug: string }) => s.gym_slug === SEDE_L).suscripcion.vigente_hasta), iso(await vigencia(SEDE_L)));
@@ -634,4 +634,68 @@ test("la base impide conceder dos veces el mismo pago o usar otra sede u otro pl
   await assert.rejects(plan, /foreign key|suscripciones_sede_periodos_pago_fkey/i);
   // Ninguna consulta a Wompi usó otra llave ni otra ruta.
   assert.ok(llamadasWompi.length > 0 && llamadasWompi.every((l) => l.startsWith("GET /v1/transactions")));
+});
+
+test("super_admin paga con Wompi una sede del catálogo: checkout firmado, cerrarlo no cambia nada y la aprobación extiende solo esa sede una vez", async () => {
+  const sedes = [SEDE_P, SEDE_L, SEDE_B];
+  const vigencias = async () => Object.fromEntries(await Promise.all(sedes.map(async (s) => [s, iso(await vigencia(s))])));
+
+  // Opciones: todo el catálogo, solo el plan de sede, 150 USD y $600.000 COP.
+  const opciones = (await esperar(200, api("GET", "/pagos/opciones", "superAdmin"), "opciones super_admin")).opciones;
+  assert.deepEqual(opciones.map((o: Record<string, unknown>) => [o.plan, o.gym_slug, o.precio_usd_centavos, o.monto_en_centavos, o.disponible]),
+    sedes.map((s) => ["suscripcion_sede", s, 150_00, MONTO_SEDE, true]));
+
+  // Sin sede, con una sede inexistente o con otro importe: no se crea nada.
+  const intentosAntes = await prisma.pagoIntento.count();
+  await esperar(400, api("POST", "/pagos/wompi/checkout", "superAdmin", { montoEnCentavos: MONTO_SEDE }), "sin sede");
+  await esperar(404, api("POST", "/pagos/wompi/checkout", "superAdmin", { gymSlug: "sede-inexistente", montoEnCentavos: MONTO_SEDE }), "sede inexistente");
+  await esperar(409, api("POST", "/pagos/wompi/checkout", "superAdmin", { gymSlug: SEDE_B, montoEnCentavos: MONTO_PARTICULAR }), "otro importe");
+  assert.equal(await prisma.pagoIntento.count(), intentosAntes);
+
+  // Checkout firmado de la sede elegida: un intento PENDIENTE de Wompi.
+  const antes = await vigencias();
+  const periodosAntes = (await periodos(SEDE_B)).length;
+  const { pago, checkoutUrl } = await checkout("superAdmin", SEDE_B);
+  const url = new URL(checkoutUrl);
+  assert.deepEqual([url.searchParams.get("amount-in-cents"), url.searchParams.get("currency"), url.searchParams.get("public-key")],
+    ["60000000", "COP", "pub_test_integracion"]);
+  assert.equal(url.searchParams.get("signature:integrity"),
+    createHash("sha256").update(`${pago.referencia}60000000COPtest_integrity_integracion`).digest("hex"));
+  const fila = await pagoDb(pago.referencia);
+  assert.deepEqual([fila.plan, fila.gymSlug, fila.estado, fila.proveedor, fila.ambiente, fila.usuarioId, fila.montoEnCentavos],
+    ["suscripcion_sede", SEDE_B, "PENDIENTE", "wompi", "test", cuentas.superAdmin, MONTO_SEDE]);
+  assert.equal(await prisma.pagoIntento.count({ where: { usuarioId: cuentas.superAdmin, NOT: { plan: "suscripcion_sede" } } }), 0);
+
+  // Checkout cerrado sin pagar: sigue pendiente y ninguna vigencia cambia.
+  const ref = pago.referencia;
+  const pendiente = (await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "superAdmin"), "estado pendiente")).pago;
+  assert.deepEqual([pendiente.estado, pendiente.transaccion_registrada], ["PENDIENTE", false]);
+  const cerrado = await esperar(200, api("POST", "/pagos/conciliar", "superAdmin", { referencia: ref }), "conciliar sin pagar");
+  assert.deepEqual([cerrado.conciliacion, cerrado.puede_reintentar, cerrado.pago.estado], ["sin_cambios", true, "PENDIENTE"]);
+  assert.deepEqual(await vigencias(), antes);
+
+  // Quien no administra la sede no ve el intento; el admin de la sede sí.
+  for (const cuenta of ["adminP", "particular"] as const) await esperar(404, api("GET", `/pagos/estado?referencia=${ref}`, cuenta), `estado como ${cuenta}`);
+  await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "adminB"), "admin de la sede");
+
+  // Aprobación verificada (webhook firmado + consulta a Wompi): solo esa sede, una vez.
+  const tx = transaccion(ref, "APPROVED", new Date(AHORA));
+  assert.equal((await esperar(200, webhook(tx), "webhook aprobado")).resultado, "aplicado");
+  assert.equal((await esperar(200, webhook(tx), "webhook repetido")).resultado, "duplicado");
+  const conciliado = await esperar(200, api("POST", "/pagos/conciliar", "superAdmin", { referencia: ref }), "conciliar aprobado");
+  assert.equal(conciliado.conciliacion, "no_necesaria");
+  const despues = await vigencias();
+  assert.deepEqual({ ...despues, [SEDE_B]: null }, { ...antes, [SEDE_B]: null }, "las otras sedes no cambian");
+  assert.ok(despues[SEDE_B] && (!antes[SEDE_B] || despues[SEDE_B]! > antes[SEDE_B]!), "la sede pagada se extiende");
+  const nuevos = (await periodos(SEDE_B)).slice(periodosAntes);
+  assert.equal(nuevos.length, 1, "un solo período por pago");
+  assert.deepEqual([nuevos[0].wompiTransaccionId, iso(nuevos[0].hasta)], [tx.id, despues[SEDE_B]]);
+  const estado = (await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "superAdmin"), "estado aprobado")).pago;
+  assert.deepEqual([estado.estado, iso(estado.suscripcion.vigente_hasta)], ["APROBADO", despues[SEDE_B]]);
+
+  // El admin de la sede ve la vigencia nueva y conserva su propio flujo.
+  const opcionB = (await esperar(200, api("GET", "/pagos/opciones", "adminB"), "opciones del admin")).opciones;
+  assert.deepEqual(opcionB.map((o: { gym_slug: string; suscripcion: { vigente_hasta: string } }) => [o.gym_slug, iso(o.suscripcion.vigente_hasta)]), [[SEDE_B, despues[SEDE_B]]]);
+  await esperar(403, api("POST", "/pagos/wompi/checkout", "adminB", { gymSlug: SEDE_P, montoEnCentavos: MONTO_SEDE }), "admin en sede ajena");
+  await esperar(403, api("GET", "/pagos/opciones", "cliente"), "cliente");
 });

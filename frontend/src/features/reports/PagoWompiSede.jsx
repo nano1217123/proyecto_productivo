@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { HttpError } from "@/src/lib/api/httpClient";
+import { paymentsApi } from "@/src/features/payments/api/paymentsApi";
+import {
+  esUrlCheckoutWompi,
+  estadoSuscripcion,
+  formatearCop,
+  formatearFechaColombia,
+  formatearTasa,
+  guardarUltimaReferencia,
+  nombrePeriodo,
+} from "@/src/features/payments/lib/payments";
+
+const TONOS = {
+  exito: "border-[rgba(91,212,143,.45)] bg-[rgba(38,112,69,.18)] text-[#75dfa2]",
+  error: "border-[rgba(255,121,121,.42)] bg-[rgba(120,42,42,.18)] text-[#ff9898]",
+  neutro: "border-[var(--line)] bg-[#171817] text-[#c8cbc5]",
+};
+
+const formatoUsd = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
+
+// «150 USD/mes»: precio de catálogo del plan de sede.
+export function precioPlan(opcion) {
+  if (!Number.isFinite(opcion?.precio_usd_centavos)) return "—";
+  return `${formatoUsd.format(opcion.precio_usd_centavos / 100)} USD/${nombrePeriodo(opcion.periodo)}`;
+}
+
+function textoVencimiento(suscripcion) {
+  const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
+  if (!vence) return "Sin pagos aprobados";
+  return `${suscripcion.estado === "activa" ? "Vence el" : "Venció el"} ${vence}`;
+}
+
+// Opciones de pago de sede (GET /api/pagos/opciones): para super_admin, una
+// por sede del catálogo con el importe COP que calcula el backend.
+function useOpcionesSede(activa, recargas) {
+  const [estado, setEstado] = useState({ opciones: null, error: "" });
+  useEffect(() => {
+    if (!activa) return undefined;
+    let cancelado = false;
+    paymentsApi.getOptions()
+      .then((opciones) => !cancelado && setEstado({ opciones, error: "" }))
+      .catch((err) => !cancelado && setEstado({ opciones: null, error: err.message }));
+    return () => { cancelado = true; };
+  }, [activa, recargas]);
+  return estado;
+}
+
+// Bloque «Pago de la sede» de Reportes → Membresías (solo super_admin). Paga
+// con el checkout firmado de Wompi la suscripción de la sede elegida en
+// «Sede del reporte»; con el alcance consolidado la acción queda
+// deshabilitada. Crear el checkout solo registra un intento PENDIENTE: la
+// vigencia cambia cuando el backend verifica la aprobación (webhook o
+// conciliación). `opcionesIniciales` evita la consulta (pruebas).
+export default function PagoWompiSede({ sede, consolidado, opcionesIniciales }) {
+  const id = useId();
+  const [recargas, setRecargas] = useState(0);
+  const consultadas = useOpcionesSede(!opcionesIniciales, recargas);
+  const opciones = opcionesIniciales ?? consultadas.opciones;
+  const [procesando, setProcesando] = useState(false);
+  const [error, setError] = useState(null); // { slug, mensaje }
+  const enviando = useRef(false);
+
+  // Al volver desde Wompi con «Atrás», el navegador puede restaurar la página
+  // desde su caché con el botón aún bloqueado.
+  useEffect(() => {
+    function alRestaurar(evento) {
+      if (!evento.persisted) return;
+      enviando.current = false;
+      setProcesando(false);
+      setRecargas((n) => n + 1);
+    }
+    window.addEventListener("pageshow", alRestaurar);
+    return () => window.removeEventListener("pageshow", alRestaurar);
+  }, []);
+
+  const slug = consolidado ? null : sede?.id ?? null;
+  const opcion = slug && opciones ? opciones.find((o) => o.gym_slug === slug) ?? null : null;
+  const estado = estadoSuscripcion(opcion?.suscripcion);
+  const tasa = formatearTasa(opcion?.tasa_usd_cop);
+  const fallo = error?.slug === slug ? error.mensaje : "";
+  const puedePagar = Boolean(opcion?.disponible) && !procesando;
+
+  async function pagarConWompi() {
+    if (enviando.current || !opcion?.disponible) return;
+    enviando.current = true;
+    setProcesando(true);
+    setError(null);
+    try {
+      const { pago, checkoutUrl } = await paymentsApi.startWompiCheckout({
+        gymSlug: opcion.gym_slug,
+        montoEnCentavos: opcion.monto_en_centavos,
+      });
+      if (!esUrlCheckoutWompi(checkoutUrl) || pago?.gym_slug !== opcion.gym_slug
+        || pago?.monto_en_centavos !== opcion.monto_en_centavos) {
+        throw new Error("No se pudo preparar el pago. Intenta de nuevo.");
+      }
+      guardarUltimaReferencia(pago.referencia);
+      // El bloqueo se mantiene: el navegador ya está saliendo hacia Wompi.
+      window.location.assign(checkoutUrl);
+    } catch (err) {
+      enviando.current = false;
+      setProcesando(false);
+      setError({ slug: opcion.gym_slug, mensaje: err.message || "No se pudo iniciar el pago." });
+      // El importe cambió: se recargan las opciones antes de volver a pagar.
+      if (err instanceof HttpError && err.status === 409) setRecargas((n) => n + 1);
+    }
+  }
+
+  return (
+    <section aria-labelledby={id + "-titulo"} className="reports-site-payment" aria-busy={procesando}>
+      <h3 id={id + "-titulo"}>Pago de la sede</h3>
+      <p className="mt-1 text-sm text-[var(--muted)]">Paga con Wompi la suscripción de la sede elegida en «Sede del
+        reporte». La vigencia solo cambia cuando Wompi confirma el pago aprobado.</p>
+
+      {consolidado ? (
+        <p className="mt-4 text-sm text-[#c8cbc5]" role="status">
+          El alcance incluye todas las sedes. Elige «Gimnasio específico» y una sede para pagar su suscripción.
+        </p>
+      ) : opcion ? (
+        <dl className="reports-site-payment-data mt-4" aria-live="polite">
+          <div><dt>Sede</dt><dd>{sede?.nombre ?? opcion.gym_slug}</dd></div>
+          <div><dt>Estado</dt><dd>
+            <span className={`rounded border px-2 py-0.5 text-xs font-extrabold ${TONOS[estado.tono]}`}>{estado.etiqueta}</span>
+          </dd></div>
+          <div><dt>Vencimiento actual</dt><dd>{textoVencimiento(opcion.suscripcion)}</dd></div>
+          <div><dt>Plan</dt><dd>{precioPlan(opcion)}</dd></div>
+          <div><dt>Importe a pagar</dt><dd>
+            {opcion.disponible ? `${formatearCop(opcion.monto_en_centavos)} ${opcion.moneda}` : "No disponible"}
+            {opcion.disponible && tasa && <small className="block font-normal text-[var(--muted)]">Tasa de prueba: 1 USD = {tasa} COP</small>}
+          </dd></div>
+        </dl>
+      ) : (
+        <p className="mt-4 text-sm text-[#c8cbc5]" role={consultadas.error ? "alert" : "status"}>
+          {consultadas.error || (!opciones ? "Cargando el importe de la suscripción…"
+            : slug ? "Esta sede no admite pagos de suscripción." : "Elige una sede para pagar su suscripción.")}
+        </p>
+      )}
+
+      {opcion && !opcion.disponible && !consolidado && (
+        <p className="mt-3 text-sm text-[#ff9898]" role="alert">{opcion.motivo_no_disponible}</p>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        {!consolidado && opcion?.disponible && (
+          <p className="m-0 text-xs text-[var(--muted)]">Saldrás de JJ GYM hacia Wompi (ambiente de pruebas).</p>
+        )}
+        <button type="button" onClick={pagarConWompi} disabled={!puedePagar} aria-busy={procesando}
+          className="min-h-11 rounded-lg bg-[var(--lime)] px-4 py-2 font-bold text-[#151714] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--lime)] disabled:cursor-not-allowed disabled:opacity-60 enabled:cursor-pointer">
+          {procesando ? "Conectando con Wompi..." : "Pagar con Wompi"}
+        </button>
+      </div>
+
+      {fallo && <p role="alert" className="mt-4 text-sm text-[#ff9898]">{fallo}</p>}
+    </section>
+  );
+}

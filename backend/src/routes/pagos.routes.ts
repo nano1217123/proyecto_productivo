@@ -6,7 +6,7 @@ import {
 } from "../controller/pagos.controller.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/requireRole.middleware.js";
-import { ROLES_PAGADORES } from "../service/pagos.service.js";
+import { ROLES_CHECKOUT } from "../service/pagos.service.js";
 import {
   validateConciliarPago,
   validateConsultaEstadoPago,
@@ -108,7 +108,7 @@ export function createPagosRouter({
   // El resto de rutas requieren sesión.
   router.use(auth);
 
-  // «Simulación de pago de la sede» (Reportes → Membresías): solo super_admin, y solo con
+  // Simulación de pagos (sin interfaz; pruebas y ensayo): solo super_admin, y solo con
   // PAGOS_SIMULACION=true, base aislada y Sandbox (el servicio responde 404
   // si está deshabilitada). admin, usuario_particular y cliente reciben 403.
   router.get("/simulacion", roles("super_admin"), controller.estadoSimulacion);
@@ -120,9 +120,10 @@ export function createPagosRouter({
     controller.simularPagoAprobado
   );
 
-  // Pagos reales: rol pagador (admin o usuario_particular). cliente y
-  // super_admin reciben 403.
-  router.use(roles(...ROLES_PAGADORES));
+  // Pagos reales: admin y usuario_particular pagan su propia suscripción;
+  // super_admin solo la de una sede del catálogo (el servicio fija el plan
+  // y valida la sede). cliente recibe 403.
+  router.use(roles(...ROLES_CHECKOUT));
 
   router.get("/opciones", controller.listarOpciones);
 

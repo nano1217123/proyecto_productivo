@@ -47,20 +47,27 @@ import { PREFIJO_TRANSACCION_SIMULADA, PROVEEDOR_SIMULACION } from "../lib/pagos
 import { SEDES, esSedeValida } from "../lib/sedes.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
-// Roles que pueden iniciar pagos. cliente (paga directamente al gimnasio)
-// y super_admin (administra la plataforma) quedan fuera.
+// Roles que pagan su propia suscripción desde el panel de pagos: admin (las
+// sedes que tiene asignadas) y usuario_particular (su cuenta). cliente paga
+// directamente al gimnasio.
 export const ROLES_PAGADORES = ["admin", "usuario_particular"] as const satisfies
   readonly TipoUsuario[];
 
-type RolPagador = (typeof ROLES_PAGADORES)[number];
+// Roles que pueden iniciar y seguir un checkout de Wompi: los pagadores y
+// super_admin, que solo puede pagar la suscripción de una sede del catálogo
+// (Reportes → Membresías). Ningún otro plan queda a su alcance.
+export const ROLES_CHECKOUT = [...ROLES_PAGADORES, "super_admin"] as const satisfies
+  readonly TipoUsuario[];
 
-function esRolPagador(rol: TipoUsuario): rol is RolPagador {
-  return (ROLES_PAGADORES as readonly TipoUsuario[]).includes(rol);
+type RolCheckout = (typeof ROLES_CHECKOUT)[number];
+
+function esRolCheckout(rol: TipoUsuario): rol is RolCheckout {
+  return (ROLES_CHECKOUT as readonly TipoUsuario[]).includes(rol);
 }
 
 // El plan lo decide el backend a partir del rol, nunca el cliente.
-function planDelRol(rol: RolPagador): PlanSuscripcion {
-  return rol === "admin" ? "suscripcion_sede" : "suscripcion_particular";
+function planDelRol(rol: RolCheckout): PlanSuscripcion {
+  return rol === "usuario_particular" ? "suscripcion_particular" : "suscripcion_sede";
 }
 
 const MSG_TASA_INVALIDA =
@@ -153,8 +160,8 @@ export function createPagosService(
     }
   }
 
-  function exigirRolPagador(rol: TipoUsuario): RolPagador {
-    if (!esRolPagador(rol)) {
+  function exigirRolCheckout(rol: TipoUsuario): RolCheckout {
+    if (!esRolCheckout(rol)) {
       throw new AppError(403, "Tu rol no puede realizar pagos de suscripción.");
     }
     return rol;
@@ -163,13 +170,14 @@ export function createPagosService(
   // Intento que el usuario puede consultar:
   // - usuario_particular: sus propios pagos de suscripción personal.
   // - admin: pagos de sedes que tiene asignadas hoy.
+  // - super_admin: pagos de suscripción de cualquier sede del catálogo.
   // Si no existe o no le pertenece, 404 (no revela si existe).
   async function buscarIntentoAutorizado(
     usuarioId: string,
     rol: TipoUsuario,
     consulta: ConsultaEstadoPagoInput
   ): Promise<PagoIntentoOutput> {
-    const rolPagador = exigirRolPagador(rol);
+    const rolPagador = exigirRolCheckout(rol);
     const noEncontrado = () => new AppError(404, MSG_PAGO_NO_ENCONTRADO);
 
     const encontrado = await repository.findIntentoConsultable(consulta);
@@ -186,7 +194,9 @@ export function createPagosService(
     if (
       pago.plan !== "suscripcion_sede" ||
       !pago.gym_slug ||
-      !(await repository.administraSede(usuarioId, pago.gym_slug))
+      !(rolPagador === "super_admin"
+        ? esSedeValida(pago.gym_slug)
+        : await repository.administraSede(usuarioId, pago.gym_slug))
     ) {
       throw noEncontrado();
     }
@@ -376,13 +386,13 @@ export function createPagosService(
   }
 
   return {
-    // true si el bloque «Simulación de pago de la sede» está disponible:
+    // true si la simulación de pagos (sin interfaz) está disponible:
     // PAGOS_SIMULACION=true, base aislada, ambiente de pruebas y super_admin.
     simulacionDisponible(rol: TipoUsuario): boolean {
       return config.simulacionHabilitada && config.ambiente === "test" && rol === "super_admin";
     },
 
-    // Sedes del catálogo con el estado de su suscripción, para la tarjeta de
+    // Sedes del catálogo con el estado de su suscripción, para la
     // simulación (solo super_admin).
     async estadoSimulacion(rol: TipoUsuario): Promise<{ sedes: SedeSimulacion[] }> {
       exigirSimulacion(rol);
@@ -461,7 +471,7 @@ export function createPagosService(
     // Opciones que el usuario autenticado puede pagar, con el importe COP
     // calculado con la tasa vigente.
     async listarOpciones(usuarioId: string, rol: TipoUsuario): Promise<OpcionPago[]> {
-      const rolPagador = exigirRolPagador(rol);
+      const rolPagador = exigirRolCheckout(rol);
       const plan = planDelRol(rolPagador);
       const cotizacion = cotizar(plan, config);
 
@@ -477,9 +487,12 @@ export function createPagosService(
         motivo_no_disponible: cotizacion.ok ? null : cotizacion.motivo,
       });
 
-      if (rolPagador === "admin") {
-        // Una opción por sede autorizada, con el estado de su suscripción.
-        const sedes = await repository.findSedesAdministradas(usuarioId);
+      if (rolPagador !== "usuario_particular") {
+        // Una opción por sede con el estado de su suscripción: las sedes
+        // asignadas al admin, o todo el catálogo para super_admin.
+        const sedes = rolPagador === "super_admin"
+          ? SEDES.map((s) => s.slug)
+          : await repository.findSedesAdministradas(usuarioId);
         const vigencias = await repository.findSuscripcionesSede(sedes);
         const momento = new Date(ahora());
         return sedes.map((gymSlug) => {
@@ -504,12 +517,21 @@ export function createPagosService(
       rol: TipoUsuario,
       input: IniciarPagoInput
     ): Promise<CheckoutWompiOutput> {
-      const rolPagador = exigirRolPagador(rol);
+      const rolPagador = exigirRolCheckout(rol);
       const plan = planDelRol(rolPagador);
 
       let gymSlug: string | null = null;
 
-      if (rolPagador === "admin") {
+      if (rolPagador === "super_admin") {
+        // Solo la suscripción de una sede existente del catálogo.
+        if (!input.gymSlug) {
+          throw new AppError(400, "Selecciona la sede que quieres pagar.");
+        }
+        if (!esSedeValida(input.gymSlug)) {
+          throw new AppError(404, "La sede no existe.");
+        }
+        gymSlug = input.gymSlug;
+      } else if (rolPagador === "admin") {
         if (!input.gymSlug) {
           throw new AppError(400, "Selecciona la sede que quieres pagar.");
         }
@@ -585,6 +607,7 @@ export function createPagosService(
     // quien puede pagarlo:
     // - usuario_particular: sus propios pagos de suscripción personal.
     // - admin: pagos de sedes que tiene asignadas hoy.
+    // - super_admin: pagos de suscripción de las sedes del catálogo.
     // Si no existe o no le pertenece, responde 404 (no revela si existe).
     async consultarEstadoPago(
       usuarioId: string,
