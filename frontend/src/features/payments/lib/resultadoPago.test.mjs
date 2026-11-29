@@ -67,3 +67,14 @@ test("aprobado y anulado: una sola acción para volver, sin pago nuevo", () => {
   const anulado = presentacionResultado(sede({ estado: "ANULADO", transaccion_registrada: true }));
   assert.deepEqual([anulado.etiqueta, anulado.acciones.length], ["Anulado", 1]);
 });
+
+test("super_admin vuelve a Reportes → Membresías con la sede del pago", () => {
+  const destino = { rol: "super_admin" };
+  const sinCompletar = presentacionResultado(sede({ estado: "PENDIENTE", transaccion_registrada: false }), { cierreConfirmado: true, ...destino });
+  assert.deepEqual(acciones(sinCompletar), ["Intentar el pago de nuevo → /dashboard/reportes?categoria=membresias&gym=jj-poblado", "consultar"]);
+  const aprobado = presentacionResultado(sede({ estado: "APROBADO", transaccion_registrada: true }), destino);
+  assert.deepEqual(acciones(aprobado), ["Volver a Reportes → Membresías → /dashboard/reportes?categoria=membresias&gym=jj-poblado"]);
+  // El admin y el usuario particular conservan sus destinos.
+  assert.deepEqual(acciones(presentacionResultado(sede({ estado: "APROBADO", transaccion_registrada: true }), { rol: "admin" })),
+    ["Ver suscripciones de mis sedes → /dashboard?seccion=suscripcion"]);
+});

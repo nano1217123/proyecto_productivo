@@ -9,7 +9,7 @@ import ReviewsReportTab from "@/src/features/reviews/components/ReviewsReportTab
 import { accesoReportes } from "./reportAccess.js";
 import { campoReporte, panelReporte } from "./ReportActions.jsx";
 import { HomeIcon } from "../dashboard/components/HomePanel.jsx";
-import SimulacionPagoSede from "./SimulacionPagoSede.jsx";
+import PagoWompiSede from "./PagoWompiSede.jsx";
 
 function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   const { sedes, nombreSede, error, cargando } = useSedes();
@@ -29,15 +29,15 @@ function ReportePorSede({ perfil, desdePanel, membresias = false }) {
       </select>
     </label>
   );
-  // «Simulación de pago de la sede»: solo super_admin y solo en Membresías;
-  // usa la sede del selector y se deshabilita con el alcance consolidado.
-  const simulacion = membresias && permisos.simulacionPagos && (
-    <SimulacionPagoSede sede={sede} consolidado={permisos.consolidado && alcance === "consolidado"} />
+  // «Pago de la sede» con Wompi: solo super_admin y solo en Membresías; usa
+  // la sede del selector y se deshabilita con el alcance consolidado.
+  const pagoSede = membresias && permisos.pagoSedes && (
+    <PagoWompiSede sede={sede} consolidado={permisos.consolidado && alcance === "consolidado"} />
   );
   return (
     <ReviewsReportTab sede={sede} selectorSede={selectorSede} errorSedes={error} cargandoSedes={cargando}
       esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance}>
-      {simulacion}
+      {pagoSede}
     </ReviewsReportTab>
   );
 }
@@ -48,8 +48,10 @@ const categorias = [
   ["membresias", "Membresías", "Vínculos actuales por sede", "card"],
 ];
 
-function ReportesDisponibles({ perfil, gym, permisos }) {
-  const [categoria, setCategoria] = useState(gym && permisos.resenas ? "resenas" : "personales");
+function ReportesDisponibles({ perfil, gym, categoria: pedida, permisos }) {
+  const [categoria, setCategoria] = useState(
+    permisos.resenas && categorias.some(([valor]) => valor === pedida) ? pedida
+      : gym && permisos.resenas ? "resenas" : "personales");
   const lista = permisos.resenas ? categorias : categorias.slice(0, 1);
   return <div className="reports-grid">
     <section className="reports-categories" aria-labelledby="reports-categories-title">
@@ -69,7 +71,7 @@ function ReportesDisponibles({ perfil, gym, permisos }) {
   </div>;
 }
 
-export default function CentroReportes({ gym }) {
+export default function CentroReportes({ gym, categoria }) {
   const { profile, loading } = useAuth();
   const permisos = accesoReportes(profile);
   return (
@@ -81,8 +83,8 @@ export default function CentroReportes({ gym }) {
         </header>
         {loading ? <p className={panelReporte} role="status">Cargando permisos de reportes…</p>
           : !permisos.personales ? <p className={panelReporte} role="status">Necesitas una sesión habilitada para consultar reportes.</p>
-          : <ReportesDisponibles key={JSON.stringify([profile.idusuario, profile.tipo_usuario, gym])}
-              perfil={profile} gym={gym} permisos={permisos} />}
+          : <ReportesDisponibles key={JSON.stringify([profile.idusuario, profile.tipo_usuario, gym, categoria])}
+              perfil={profile} gym={gym} categoria={categoria} permisos={permisos} />}
       </div>
     </main>
   );

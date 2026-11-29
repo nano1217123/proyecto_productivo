@@ -95,25 +95,38 @@ JJGYM_SUSCRIPCIONES_TEST_DATABASE=postgresql://usuario@127.0.0.1:5432/jjgym_susc
 
 Desde `frontend`: `node --test src/features/payments/lib/payments.test.mjs`.
 
-## Simular un pago aprobado (desarrollo o ensayo)
+## Pago de una sede por el super administrador (Reportes → Membresías)
 
-Para probar la activación y la renovación sin pasar por Wompi, el Centro de reportes muestra al super administrador el bloque «Simulación de pago de la sede» dentro de Reportes → Membresías, debajo de «Descargar CSV» y «Descargar PDF». Usa la sede elegida en «Sede del reporte» y muestra su nombre, su estado, su vencimiento actual y el botón «Simular pago aprobado». Con el alcance «Consolidado» (todas las sedes) indica que hay que elegir un gimnasio específico y deshabilita el botón. No hay otra categoría de simulación. Capturas: [sede específica](../../docs/reportes/membresias-simulacion.png) y [alcance «Consolidado»](../../docs/reportes/membresias-simulacion-consolidado.png). El panel de pagos del administrador no la incluye: allí solo está «Pagar con Wompi», el checkout real de Sandbox.
+El super administrador paga la suscripción de cualquier sede desde Reportes → Membresías, en el bloque «Pago de la sede», debajo de «Descargar CSV» y «Descargar PDF». El bloque usa la sede elegida en «Sede del reporte» y muestra su nombre, su estado, su vencimiento actual, el plan (150 USD/mes) y el importe exacto en COP que devuelve `GET /api/pagos/opciones` ($600.000 COP con la tasa de prueba 4000). Con el alcance «Consolidado» (todas las sedes) pide elegir un gimnasio específico y deshabilita «Pagar con Wompi». Capturas: [sede específica](../../docs/reportes/membresias-pago-wompi.png) y [alcance «Consolidado»](../../docs/reportes/membresias-pago-consolidado.png).
 
-- **Activación explícita:** `PAGOS_SIMULACION=true` en el backend. Sin esa variable el bloque no aparece, y `GET /api/pagos/simulacion` y `POST /api/pagos/simulacion/aprobar` responden 404. Con `NODE_ENV=production` y la variable activada, **el backend no arranca**. El frontend no tiene configuración propia: muestra el bloque solo a `super_admin` y solo si `GET /api/pagos/simulacion` responde 200.
+- **Mismo checkout firmado:** «Pagar con Wompi» llama a `POST /api/pagos/wompi/checkout` con la sede y el importe confirmado, igual que el panel del admin. El backend crea un intento `PENDIENTE` (pagador: el super_admin) y devuelve la URL firmada del checkout. La vigencia solo cambia cuando el webhook o la conciliación verifican con Wompi una transacción aprobada, y cada pago concede un único período.
+- **Permisos acotados:** `super_admin` entra en `/opciones`, `/wompi/checkout`, `/estado` y `/conciliar` (`ROLES_CHECKOUT`), pero el plan lo fija el backend: siempre `suscripcion_sede` y solo para una sede del catálogo (`lib/sedes.ts`). Sin sede responde 400 y con una sede inexistente, 404. No puede iniciar pagos de `suscripcion_particular` ni de otros planes. Consulta y concilia los pagos de sede de cualquier sede del catálogo.
+- **Admin y usuario particular sin cambios:** el admin sigue pagando solo las sedes que tiene asignadas (403 en las demás) y ve en su panel la vigencia que deja un pago del super_admin.
+- **Retorno:** la página de resultado lleva al super_admin de vuelta a `/dashboard/reportes?categoria=membresias&gym=<sede>`.
+
+## Simulación de pagos (solo backend, desarrollo o ensayo)
+
+La interfaz ya no ofrece «Simular pago aprobado»: Reportes → Membresías paga con Wompi Sandbox. Los endpoints de simulación se conservan para pruebas automáticas y scripts de ensayo, con las mismas guardas.
+
+- **Activación explícita:** `PAGOS_SIMULACION=true` en el backend. Sin esa variable `GET /api/pagos/simulacion` y `POST /api/pagos/simulacion/aprobar` responden 404. Con `NODE_ENV=production` y la variable activada, **el backend no arranca**.
 - **Nunca contra una base compartida:** `DATABASE_URL` y `DIRECT_URL` deben ser una base local (`127.0.0.1`, `localhost` o `::1`) o la rama Neon de ensayo autorizada en `src/dev/ensayo.ts`. Con cualquier otra base, como las ramas compartidas de Neon, la simulación queda deshabilitada aunque la variable esté activada, y el backend lo avisa al arrancar: `PAGOS_SIMULACION=true ignorado: la base <host> es compartida`. Se comprobó arrancando contra la rama Neon del backend en modo solo lectura: el endpoint respondió 404 y no se escribió nada.
 - **Permisos:** solo `super_admin`, en la ruta (`requireRole`) y en el servicio. `admin`, `usuario_particular` y `cliente` reciben 403 aunque llamen directamente al endpoint. La sede debe existir en el catálogo de sedes (`lib/sedes.ts`); si no, responde 404 «La sede no existe.».
-- **Qué hace:** crea un intento de prueba con `proveedor = 'simulacion'`, referencia `sim-…`, el importe del catálogo, ambiente `test` y como pagador el super_admin. Lo aprueba con `aplicarTransaccionVerificada`, la misma lógica del webhook y la conciliación: `UPDATE` condicional y período de la sede en la misma transacción. Solo cambia la vigencia de la sede elegida. El bloque muestra «Pago simulado» y actualiza ahí mismo el vencimiento.
+- **Qué hace:** crea un intento de prueba con `proveedor = 'simulacion'`, referencia `sim-…`, el importe del catálogo, ambiente `test` y como pagador el super_admin. Lo aprueba con `aplicarTransaccionVerificada`, la misma lógica del webhook y la conciliación: `UPDATE` condicional y período de la sede en la misma transacción. Solo cambia la vigencia de la sede elegida.
 - **Reprocesar:** `{ "referencia": "sim-…" }` vuelve a aprobar el mismo intento. Como ya está aprobado, responde `resultado: "duplicado"` y no suma otro mes.
 - **Aislamiento:** un intento simulado no acepta transacciones de Wompi (el webhook responde 409) y no se concilia. Un intento real de Wompi no se puede reprocesar como simulación.
 
-## Pendiente de verificar en Sandbox
+## Verificado en Sandbox (local) y pendiente con URL pública
 
-No hay un entorno con URLs públicas HTTPS estables (frontend y webhook), así que no se probó de punta a punta con Wompi Sandbox real. Falta comprobar:
+Ensayo del 2026-11-29 con el frontend en `localhost:3000`, el backend en `localhost:4000`, una base PostgreSQL local aislada y llaves Sandbox (`pub_test_`/`prv_test_`):
 
-1. Abrir el checkout real de Sandbox desde «Pagar» o «Renovar» y pagar con la tarjeta de prueba aprobada.
-2. Que Wompi entregue el evento `transaction.updated` al webhook público y que la vigencia se conceda una sola vez.
-3. Que el retorno a `/dashboard/pagos/resultado?referencia=…&id=…` muestre la sede y la vigencia nueva.
-4. Repetir con la tarjeta de prueba rechazada y comprobar que la vigencia no cambia.
-5. Como respaldo sin webhook, que la conciliación desde la página de resultado aplique el mismo pago.
+- Desde Reportes → Membresías, como super_admin, «Pagar con Wompi» abrió `https://checkout.wompi.co/p/` en modo de pruebas con `amount-in-cents=60000000` COP ($600.000) y creó un intento `PENDIENTE` de Power Laureles.
+- Cerrar el checkout sin pagar dejó el intento pendiente sin transacción. La página de resultado concilió con Wompi, mostró «Pago sin completar» y ninguna vigencia cambió.
+- El mismo intento se pagó en Sandbox con la tarjeta de prueba aprobada (por la API de transacciones de Wompi). Hasta la verificación la vigencia no cambió. La conciliación de la página de resultado lo aprobó y concedió un único período a Power Laureles; El Poblado no cambió. Dos eventos `transaction.updated` firmados enviados al webhook local respondieron `duplicado`. El admin de la sede vio la vigencia nueva en su panel.
 
-Hace falta configurar en el panel de Wompi Sandbox la URL de eventos `https://<dominio>/api/pagos/wompi/webhook` y definir `WOMPI_REDIRECT_URL` con el dominio público del frontend. Los dos dominios deben ser HTTPS y estables: los túneles rápidos se cayeron en pruebas anteriores.
+Pendiente, porque falta una URL pública HTTPS estable:
+
+1. Que Wompi entregue por sí mismo el evento `transaction.updated` al webhook público (en local se envió un evento firmado equivalente).
+2. Que el retorno automático a `/dashboard/pagos/resultado?referencia=…&id=…` funcione: Wompi rechaza `redirect-url` locales, así que en local se vuelve a mano y la página usa la referencia guardada en la pestaña.
+3. Pagar desde el formulario del checkout con la tarjeta aprobada y con la rechazada (en local la aprobación se hizo por la API de Sandbox).
+
+Hace falta configurar en el panel de Wompi Sandbox la URL de eventos `https://<dominio>/api/pagos/wompi/webhook` y definir `WOMPI_REDIRECT_URL` con el dominio público del frontend. Los dos dominios deben ser HTTPS y estables: los túneles rápidos se cayeron en pruebas anteriores. Los cobros reales (llaves `prod`) siguen deshabilitados.
