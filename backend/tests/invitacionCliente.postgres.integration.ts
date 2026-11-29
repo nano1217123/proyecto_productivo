@@ -203,6 +203,7 @@ test("canjea para la cuenta autenticada, conserva sus datos y permite repetir el
   const repetida = await canjear(codigo, cookie);
   assert.equal(repetida.status, 200);
   assert.deepEqual(await repetida.json(), { canje: { estado: "ya_canjeada", gymSlug: "jj-poblado" } });
+  assert.equal(await prisma.miembroSede.count({ where: { usuarioId: idusuario } }), 1);
   assert.equal(await prisma.auditoriaRol.count({ where: { usuarioId: idusuario, motivo: "canje_invitacion" } }), 1);
 
   const distinta = await invitar();
@@ -251,4 +252,33 @@ test("solo una cuenta canjea un código bajo concurrencia", async () => {
   assert.equal((await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } })).canjeadoPor, ganador.idusuario);
   assert.equal(await prisma.miembroSede.count({ where: { usuarioId: { in: cuentas.map(({ idusuario }) => idusuario) } } }), 1);
   assert.equal((await prisma.usuario.findUniqueOrThrow({ where: { idusuario: perdedor.idusuario } })).tipoUsuario, "usuario_particular");
+});
+
+test("revierte el consumo, el rol y el vínculo si falla la auditoría", async () => {
+  const invitar = await prepararCanje();
+  const { id, codigo } = await invitar();
+  const { idusuario, cookie } = await crearCuenta("usuario_particular", { verificado: true });
+
+  // Fuerza un fallo en la última escritura únicamente en la base desechable.
+  await prisma.$executeRaw`
+    ALTER TABLE auditoria_roles ADD CONSTRAINT qa_fallo_auditoria_canje
+    CHECK (motivo IS DISTINCT FROM 'canje_invitacion') NOT VALID
+  `;
+  try {
+    const respuesta = await canjear(codigo, cookie);
+    assert.equal(respuesta.status, 500);
+    assert.deepEqual(await respuesta.json(), { message: "No se pudo procesar el canje." });
+    const invitacion = await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } });
+    assert.equal(invitacion.canjeadoEn, null);
+    assert.equal(invitacion.canjeadoPor, null);
+    const cuenta = await prisma.usuario.findUniqueOrThrow({ where: { idusuario } });
+    assert.equal(cuenta.tipoUsuario, "usuario_particular");
+    assert.equal(await prisma.miembroSede.count({ where: { usuarioId: idusuario } }), 0);
+    assert.equal(await prisma.auditoriaRol.count({ where: { usuarioId: idusuario } }), 0);
+  } finally {
+    await prisma.$executeRaw`ALTER TABLE auditoria_roles DROP CONSTRAINT qa_fallo_auditoria_canje`;
+  }
+  const reintento = await canjear(codigo, cookie);
+  assert.equal(reintento.status, 200);
+  assert.deepEqual(await reintento.json(), { canje: { estado: "canjeada", gymSlug: "jj-poblado" } });
 });
