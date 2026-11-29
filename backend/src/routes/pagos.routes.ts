@@ -12,6 +12,7 @@ import {
   validateConsultaEstadoPago,
   validateEventoWompi,
   validateIniciarPago,
+  validateSimularPago,
 } from "../validator/pagos.validator.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
@@ -68,7 +69,19 @@ interface PagosRouterDeps {
   webhookLimiter: RequestHandler;
   statusLimiter: RequestHandler;
   reconcileLimiter: RequestHandler;
+  simulationLimiter: RequestHandler;
 }
+
+// Pagos simulados (desarrollo o ensayo): evita crear intentos de prueba en
+// bucle por error.
+const simulacionLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  message: { message: "Demasiados pagos simulados. Espera un momento." },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.userId ?? ipKeyGenerator(req.ip ?? ""),
+});
 
 export function createPagosRouter({
   auth = requireAuth,
@@ -78,6 +91,7 @@ export function createPagosRouter({
   webhookLimiter = wompiWebhookLimiter,
   statusLimiter = estadoLimiter,
   reconcileLimiter = conciliacionLimiter,
+  simulationLimiter = simulacionLimiter,
 }: Partial<PagosRouterDeps> = {}) {
   const router = Router();
 
@@ -91,9 +105,23 @@ export function createPagosRouter({
     controller.webhookWompi
   );
 
-  // El resto de rutas requieren sesión y un rol pagador (admin o
-  // usuario_particular). cliente y super_admin reciben 403.
+  // El resto de rutas requieren sesión.
   router.use(auth);
+
+  // «Simulación de pagos» (tarjeta de Reportes): solo super_admin, y solo con
+  // PAGOS_SIMULACION=true, base aislada y Sandbox (el servicio responde 404
+  // si está deshabilitada). admin, usuario_particular y cliente reciben 403.
+  router.get("/simulacion", roles("super_admin"), controller.estadoSimulacion);
+  router.post(
+    "/simulacion/aprobar",
+    roles("super_admin"),
+    simulationLimiter,
+    validateSimularPago,
+    controller.simularPagoAprobado
+  );
+
+  // Pagos reales: rol pagador (admin o usuario_particular). cliente y
+  // super_admin reciben 403.
   router.use(roles(...ROLES_PAGADORES));
 
   router.get("/opciones", controller.listarOpciones);

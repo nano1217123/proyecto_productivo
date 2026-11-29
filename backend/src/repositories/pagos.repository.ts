@@ -190,6 +190,7 @@ export function createPagosRepository() {
             montoEnCentavos: input.montoEnCentavos,
             moneda: input.moneda,
             ambiente: input.ambiente,
+            proveedor: input.proveedor ?? "wompi",
             estado: "PENDIENTE",
           },
           select: SELECT_SALIDA,
@@ -238,6 +239,7 @@ export function createPagosRepository() {
             plan: true,
             gymSlug: true,
             ambiente: true,
+            proveedor: true,
           },
         });
         return pago

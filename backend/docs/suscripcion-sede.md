@@ -95,6 +95,17 @@ JJGYM_SUSCRIPCIONES_TEST_DATABASE=postgresql://usuario@127.0.0.1:5432/jjgym_susc
 
 Desde `frontend`: `node --test src/features/payments/lib/payments.test.mjs`.
 
+## Simular un pago aprobado (desarrollo o ensayo)
+
+Para probar la activación y la renovación sin pasar por Wompi, el Centro de reportes muestra al super administrador una tarjeta «Simulación de pagos», debajo de «Reportes de membresías». Tiene un selector de sede, la vigencia actual y el botón «Simular pago aprobado». El panel de pagos del administrador no la incluye: allí solo está «Pagar con Wompi», el checkout real de Sandbox.
+
+- **Activación explícita:** `PAGOS_SIMULACION=true` en el backend. Sin esa variable la tarjeta no aparece, y `GET /api/pagos/simulacion` y `POST /api/pagos/simulacion/aprobar` responden 404. Con `NODE_ENV=production` y la variable activada, **el backend no arranca**. El frontend no tiene configuración propia: muestra la tarjeta solo a `super_admin` y solo si `GET /api/pagos/simulacion` responde 200.
+- **Nunca contra una base compartida:** `DATABASE_URL` y `DIRECT_URL` deben ser una base local (`127.0.0.1`, `localhost` o `::1`) o la rama Neon de ensayo autorizada en `src/dev/ensayo.ts`. Con cualquier otra base, como las ramas compartidas de Neon, la simulación queda deshabilitada aunque la variable esté activada, y el backend lo avisa al arrancar: `PAGOS_SIMULACION=true ignorado: la base <host> es compartida`. Se comprobó arrancando contra la rama Neon del backend en modo solo lectura: el endpoint respondió 404 y no se escribió nada.
+- **Permisos:** solo `super_admin`, en la ruta (`requireRole`) y en el servicio. `admin`, `usuario_particular` y `cliente` reciben 403 aunque llamen directamente al endpoint. La sede debe existir en el catálogo de sedes (`lib/sedes.ts`); si no, responde 404 «La sede no existe.».
+- **Qué hace:** crea un intento de prueba con `proveedor = 'simulacion'`, referencia `sim-…`, el importe del catálogo, ambiente `test` y como pagador el super_admin. Lo aprueba con `aplicarTransaccionVerificada`, la misma lógica del webhook y la conciliación: `UPDATE` condicional y período de la sede en la misma transacción. Solo cambia la vigencia de la sede elegida. La tarjeta muestra «Pago simulado» y el nuevo vencimiento.
+- **Reprocesar:** `{ "referencia": "sim-…" }` vuelve a aprobar el mismo intento. Como ya está aprobado, responde `resultado: "duplicado"` y no suma otro mes.
+- **Aislamiento:** un intento simulado no acepta transacciones de Wompi (el webhook responde 409) y no se concilia. Un intento real de Wompi no se puede reprocesar como simulación.
+
 ## Pendiente de verificar en Sandbox
 
 No hay un entorno con URLs públicas HTTPS estables (frontend y webhook), así que no se probó de punta a punta con Wompi Sandbox real. Falta comprobar:

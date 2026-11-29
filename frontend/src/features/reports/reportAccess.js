@@ -6,6 +6,9 @@ export function accesoReportes(perfil, catalogo = []) {
     personales: resenas || rol === "cliente" || rol === "usuario_particular",
     resenas,
     consolidado,
+    // Tarjeta «Simulación de pagos»: solo super_admin (además, el backend
+    // debe ofrecerla con PAGOS_SIMULACION=true y una base aislada).
+    simulacionPagos: consolidado,
     sedes: consolidado ? catalogo.map(sede => sede.slug)
       : resenas ? perfil.sedes_administradas ?? [] : [],
   };

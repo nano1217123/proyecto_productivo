@@ -37,8 +37,14 @@ import {
   type PagoIntentoOutput,
   type PlanSuscripcion,
   type ResultadoAplicacionWompi,
+  type ResultadoSimulacionPago,
+  type SedeSimulacion,
+  type SimularPagoInput,
 } from "../types/pagos.types.js";
+import { randomUUID } from "node:crypto";
 import { estadoSuscripcionSede } from "../lib/suscripcionSede.js";
+import { PREFIJO_TRANSACCION_SIMULADA, PROVEEDOR_SIMULACION } from "../lib/pagosSimulacion.js";
+import { SEDES, esSedeValida } from "../lib/sedes.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
 // Roles que pueden iniciar pagos. cliente (paga directamente al gimnasio)
@@ -135,6 +141,18 @@ export function createPagosService(
   }),
   ahora: () => number = Date.now
 ) {
+  // La simulación solo existe con PAGOS_SIMULACION=true, base aislada y
+  // Sandbox (404 si no), y solo la usa super_admin (403 para cualquier otro
+  // rol, aunque llame al endpoint directamente).
+  function exigirSimulacion(rol: TipoUsuario) {
+    if (!config.simulacionHabilitada || config.ambiente !== "test") {
+      throw new AppError(404, "La simulación de pagos no está disponible.");
+    }
+    if (rol !== "super_admin") {
+      throw new AppError(403, "Solo un super administrador puede simular pagos.");
+    }
+  }
+
   function exigirRolPagador(rol: TipoUsuario): RolPagador {
     if (!esRolPagador(rol)) {
       throw new AppError(403, "Tu rol no puede realizar pagos de suscripción.");
@@ -214,6 +232,11 @@ export function createPagosService(
     if (intento.ambiente !== config.ambiente) {
       console.warn(`${origen}: el intento ${intento.referencia} es del ambiente "${intento.ambiente}".`);
       throw new AppError(422, "El pago no corresponde al ambiente configurado.");
+    }
+    // Un pago simulado no admite transacciones de Wompi.
+    if (intento.proveedor !== "wompi") {
+      console.warn(`${origen}: ${intento.referencia} es un pago simulado; se ignora la transacción ${transaccionId}.`);
+      throw new AppError(409, "Este pago es una simulación y no admite transacciones de Wompi.");
     }
     let verificada: TransaccionWompi | null;
     try {
@@ -353,6 +376,88 @@ export function createPagosService(
   }
 
   return {
+    // true si la tarjeta «Simulación de pagos» de Reportes está disponible:
+    // PAGOS_SIMULACION=true, base aislada, ambiente de pruebas y super_admin.
+    simulacionDisponible(rol: TipoUsuario): boolean {
+      return config.simulacionHabilitada && config.ambiente === "test" && rol === "super_admin";
+    },
+
+    // Sedes del catálogo con el estado de su suscripción, para la tarjeta de
+    // simulación (solo super_admin).
+    async estadoSimulacion(rol: TipoUsuario): Promise<{ sedes: SedeSimulacion[] }> {
+      exigirSimulacion(rol);
+      const slugs = SEDES.map((s) => s.slug);
+      const vigencias = await repository.findSuscripcionesSede([...slugs]);
+      const momento = new Date(ahora());
+      return {
+        sedes: SEDES.map((s) => {
+          const vigenteHasta = vigencias.get(s.slug) ?? null;
+          return {
+            gym_slug: s.slug,
+            nombre: s.nombre,
+            suscripcion: { gym_slug: s.slug, estado: estadoSuscripcionSede(vigenteHasta, momento), vigente_hasta: vigenteHasta },
+          };
+        }),
+      };
+    },
+
+    // «Simular pago aprobado» (solo super_admin, desarrollo o ensayo).
+    // - Con gymSlug: crea un intento de prueba (proveedor "simulacion") para
+    //   esa sede del catálogo, con el importe del catálogo, y lo aprueba.
+    // - Con referencia: vuelve a aprobar ese mismo intento simulado; como ya
+    //   está APROBADO, el resultado es «duplicado» y no se suma otro mes.
+    // La aprobación pasa por aplicarTransaccionVerificada, el mismo camino que
+    // el webhook y la conciliación: UPDATE condicional y período de la sede
+    // en la misma transacción de PostgreSQL.
+    async simularPagoAprobado(
+      usuarioId: string,
+      rol: TipoUsuario,
+      input: SimularPagoInput
+    ): Promise<ResultadoSimulacionPago> {
+      exigirSimulacion(rol);
+
+      let intento: PagoIntentoWebhook | null;
+      if (input.referencia) {
+        intento = await repository.findIntentoPorReferencia(input.referencia);
+        if (!intento || intento.proveedor !== PROVEEDOR_SIMULACION || !intento.gymSlug) {
+          throw new AppError(404, "No encontramos ese pago simulado.");
+        }
+      } else {
+        if (!input.gymSlug) throw new AppError(400, "Selecciona la sede del pago simulado.");
+        if (!esSedeValida(input.gymSlug)) throw new AppError(404, "La sede no existe.");
+        const plan: PlanSuscripcion = "suscripcion_sede";
+        const { precioUsdCentavos, periodo } = CATALOGO_PLANES[plan];
+        const tasaUsdCop = parseTasaUsdCop(config.tasaUsdCop);
+        const montoEnCentavos = tasaUsdCop ? calcularMontoCopCentavos(precioUsdCentavos, tasaUsdCop) : null;
+        if (!tasaUsdCop || montoEnCentavos === null) throw new AppError(503, MSG_TASA_INVALIDA);
+        const referencia = `sim-${generarReferencia()}`;
+        await repository.crearIntento({
+          referencia, plan, periodo, usuarioId, gymSlug: input.gymSlug,
+          precioUsdCentavos, tasaUsdCop, montoEnCentavos, moneda: MONEDA_PAGOS,
+          ambiente: config.ambiente, proveedor: PROVEEDOR_SIMULACION,
+        });
+        intento = await repository.findIntentoPorReferencia(referencia);
+        if (!intento) throw new AppError(500, "No se pudo registrar el pago simulado.");
+      }
+
+      // Transacción simulada: la ya guardada al reprocesar, o una nueva.
+      const momento = new Date(ahora());
+      const transaccion: TransaccionWompi = {
+        id: intento.wompiTransaccionId ?? `${PREFIJO_TRANSACCION_SIMULADA}${randomUUID()}`,
+        reference: intento.referencia,
+        status: "APPROVED",
+        amountInCents: intento.montoEnCentavos,
+        currency: intento.moneda,
+        finalizadaEn: momento,
+      };
+      const resultado = await aplicarTransaccionVerificada(intento, transaccion, momento, "Simulación de pago", false);
+      console.info(`[SIMULACIÓN] ${intento.referencia} (${intento.gymSlug}): ${resultado.resultado}.`);
+
+      const encontrado = await repository.findIntentoConsultable({ referencia: intento.referencia, transaccionId: null });
+      if (!encontrado) throw new AppError(500, "No se pudo leer el pago simulado.");
+      return { resultado: resultado.resultado, pago: await conVigencia(encontrado.pago) };
+    },
+
     // Opciones que el usuario autenticado puede pagar, con el importe COP
     // calculado con la tasa vigente.
     async listarOpciones(usuarioId: string, rol: TipoUsuario): Promise<OpcionPago[]> {
