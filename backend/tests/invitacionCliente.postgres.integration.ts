@@ -16,6 +16,7 @@ Object.assign(process.env, {
   NODE_ENV: "test", TRUST_PROXY: "false", FRONTEND_URL: "http://127.0.0.1:3000",
   GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test", GOOGLE_REDIRECT_URI: "http://127.0.0.1/test",
   CLOUDINARY_CLOUD_NAME: "test", CLOUDINARY_API_KEY: "test", CLOUDINARY_API_SECRET: "test",
+  RESEND_API_KEY: "", RECAPTCHA_SECRET_KEY: "",
 });
 
 // Mismo transporte TCP local que usan las pruebas de sesión del proyecto.
@@ -173,6 +174,70 @@ function canjear(codigo: string, cookie?: string) {
     codigo, gymSlug: "power-laureles", usuarioId: randomUUID(), rol: "admin",
   });
 }
+
+test("registra y verifica una cuenta particular antes de vincularla por invitación", async (t) => {
+  const invitar = await prepararCanje();
+  const { id, codigo } = await invitar();
+  const email = `qa-${randomUUID()}@example.com`;
+  const correoLocal = t.mock.method(console, "log", () => {});
+  const registro = await request("/auth/register", "POST", undefined, {
+    nombres: "Cliente", apellidos: "Nuevo", email, password: "PruebaLocal-8492",
+  });
+  correoLocal.mock.restore();
+  assert.equal(registro.status, 201);
+  const { userId } = await registro.json();
+  const pendiente = await prisma.usuario.findUniqueOrThrow({ where: { idusuario: userId } });
+  assert.equal(pendiente.tipoUsuario, "usuario_particular");
+  assert.equal(pendiente.emailVerified, false);
+  assert.equal(await prisma.miembroSede.count({ where: { usuarioId: userId } }), 0);
+
+  const prefijo = `[DEV] Código de verificación para ${email}: `;
+  const envio = correoLocal.mock.calls.map(({ arguments: args }) => args[0])
+    .find((mensaje) => typeof mensaje === "string" && mensaje.startsWith(prefijo));
+  assert.ok(typeof envio === "string", "El registro debe emitir un OTP local");
+  const verificacion = await request("/auth/verify-email", "POST", undefined, {
+    email, code: envio.slice(prefijo.length),
+  });
+  assert.equal(verificacion.status, 200);
+  const cookie = verificacion.headers.getSetCookie().find((valor) => valor.startsWith("access_token="));
+  assert.ok(cookie);
+  assert.equal((await prisma.invitacionCliente.findUniqueOrThrow({ where: { id } })).canjeadoEn, null);
+
+  const respuesta = await canjear(codigo, cookie.split(";")[0]);
+  assert.equal(respuesta.status, 200);
+  const cliente = await prisma.usuario.findUniqueOrThrow({
+    where: { idusuario: userId }, include: { miembroSede: true },
+  });
+  assert.equal(cliente.emailVerified, true);
+  assert.equal(cliente.tipoUsuario, "cliente");
+  assert.equal(cliente.miembroSede?.gymSlug, "jj-poblado");
+});
+
+test("conserva la vinculación manual y la asignación de administradores", async () => {
+  const admin = await crearCuenta("admin", { administra: "jj-poblado", verificado: true });
+  const cliente = await crearCuenta("usuario_particular", { verificado: true });
+  const vinculacion = await request("/sedes/jj-poblado/clientes", "POST", admin.cookie, {
+    usuarioId: cliente.idusuario, correo: `${cliente.idusuario}@example.test`,
+  });
+  assert.equal(vinculacion.status, 201);
+  const vinculado = await prisma.usuario.findUniqueOrThrow({
+    where: { idusuario: cliente.idusuario }, include: { miembroSede: true },
+  });
+  assert.equal(vinculado.tipoUsuario, "cliente");
+  assert.equal(vinculado.miembroSede?.gymSlug, "jj-poblado");
+
+  const superAdmin = await crearCuenta("super_admin", { verificado: true });
+  const candidato = await crearCuenta("usuario_particular", { verificado: true });
+  const asignacion = await request("/auth/create-admin", "POST", superAdmin.cookie, {
+    usuarioId: candidato.idusuario, correo: `${candidato.idusuario}@example.test`, gymSlugs: ["jj-poblado"],
+  });
+  assert.equal(asignacion.status, 200);
+  const asignado = await prisma.usuario.findUniqueOrThrow({
+    where: { idusuario: candidato.idusuario }, include: { adminSedes: true },
+  });
+  assert.equal(asignado.tipoUsuario, "admin");
+  assert.deepEqual(asignado.adminSedes.map(({ gymSlug }) => gymSlug), ["jj-poblado"]);
+});
 
 test("canjea para la cuenta autenticada, conserva sus datos y permite repetir el canje", async () => {
   const invitar = await prepararCanje();
