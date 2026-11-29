@@ -495,9 +495,9 @@ export default function ReviewsPage({ gym }) {
           )}
         </section>}
         {(esSuperAdmin || (esAdmin && sedeResena)) && <ColaModeracion
-          key={JSON.stringify([usuarioId, rol, sedeResena])} global={esSuperAdmin}
+          key={JSON.stringify(["moderacion", usuarioId, rol, sedeResena])} global={esSuperAdmin}
           gymSlug={sedeResena ?? undefined} actualizarResenas={cargarResenas} />}
-        <MisResenas key={JSON.stringify([usuarioId, rol, sedeResena])} version={versionPropias}
+        <MisResenas key={JSON.stringify(["mis-resenas", usuarioId, rol, sedeResena])} version={versionPropias}
           nombreSede={slug => datosSede(slug)?.nombre ?? slug} alCambiar={cargarResenas}
           ocupado={gestionandoPropias} iniciarGestion={iniciarGestionPropias} finalizarGestion={finalizarGestionPropias} />
       </section>
