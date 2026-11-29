@@ -85,6 +85,29 @@ async function auditar(
   });
 }
 
+export async function vincularClienteEnTransaccion(tx: Tx, datos: {
+  usuarioId: string;
+  rolAnterior: TipoUsuario;
+  gymSlug: string;
+  actorId: string;
+  motivo?: string;
+}): Promise<void> {
+  await cambiarRol(tx, datos.usuarioId, datos.rolAnterior, "cliente");
+  await tx.miembroSede.create({
+    data: { usuarioId: datos.usuarioId, gymSlug: datos.gymSlug, asignadoPor: datos.actorId },
+  });
+  await auditar(tx, {
+    usuarioId: datos.usuarioId,
+    actorId: datos.actorId,
+    accion: "vincular_cliente",
+    rolAnterior: datos.rolAnterior,
+    rolNuevo: "cliente",
+    gymSlugs: [datos.gymSlug],
+    origen: "api",
+    motivo: datos.motivo,
+  });
+}
+
 async function ejecutar<T>(operacion: () => Promise<T>, contexto: string): Promise<T> {
   try {
     return await operacion();
@@ -187,25 +210,7 @@ export function createGestionRepository(db: typeof prisma = prisma) {
       actorId: string;
     }): Promise<void> {
       await ejecutar(
-        () =>
-          db.$transaction(async (tx) => {
-            // También si ya era cliente (sin sede): confirma que el rol no
-            // cambió desde la validación.
-            await cambiarRol(tx, datos.usuarioId, datos.rolAnterior, "cliente");
-            // usuario_id es único: un cliente pertenece a una sola sede.
-            await tx.miembroSede.create({
-              data: { usuarioId: datos.usuarioId, gymSlug: datos.gymSlug, asignadoPor: datos.actorId },
-            });
-            await auditar(tx, {
-              usuarioId: datos.usuarioId,
-              actorId: datos.actorId,
-              accion: "vincular_cliente",
-              rolAnterior: datos.rolAnterior,
-              rolNuevo: "cliente",
-              gymSlugs: [datos.gymSlug],
-              origen: "api",
-            });
-          }),
+        () => db.$transaction((tx) => vincularClienteEnTransaccion(tx, datos)),
         "la vinculación del cliente"
       );
     },

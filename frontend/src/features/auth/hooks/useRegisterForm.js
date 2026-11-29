@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 
-export function useRegisterForm(gym) {
+export function useRegisterForm(gym, conInvitacion) {
   const { signUp } = useAuth();
   const router = useRouter();
 
@@ -35,7 +35,10 @@ export function useRegisterForm(gym) {
     setSubmitting(true);
     try {
       await signUp(form.nombres, form.apellidos, form.email, form.password);
-      router.push(`/verify-otp?email=${encodeURIComponent(form.email)}${gym ? `&gym=${encodeURIComponent(gym)}` : ""}`);
+      const params = new URLSearchParams({ email: form.email });
+      if (conInvitacion) params.set("invitacion", "1");
+      else if (gym) params.set("gym", gym);
+      router.push(`/verify-otp?${params}`);
     } catch (err) {
       setError(err.message);
     } finally {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 
-export default function VerifyOtpPage({ email, gym }) {
+export default function VerifyOtpPage({ email, gym, conInvitacion }) {
   const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -19,7 +19,8 @@ export default function VerifyOtpPage({ email, gym }) {
     setSubmitting(true);
     try {
       await verifyOtp(email, code);
-      router.push(gym ? `/dashboard?gym=${encodeURIComponent(gym)}` : "/dashboard");
+      if (conInvitacion) router.replace("/invitaciones");
+      else router.push(gym ? `/dashboard?gym=${encodeURIComponent(gym)}` : "/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -32,6 +33,12 @@ export default function VerifyOtpPage({ email, gym }) {
       <form onSubmit={handleSubmit} className="w-full max-w-[400px] p-6 bg-[#212320] border border-[#41433f] rounded-xl">
         <h1 className="text-xl font-bold mb-4 text-[#f2f4ef]">Verifica tu correo</h1>
         <p className="text-sm text-[#a9afa7] mb-4">Ingresa el código de 6 dígitos enviado a <strong className="break-all">{email}</strong>.</p>
+        {conInvitacion && (
+          <p className="text-sm text-[#a9afa7] mb-4">
+            Después de verificar podrás confirmar la sede. Si recargas o cierras esta pestaña,
+            vuelve a abrir el enlace original o ingresa el código de invitación otra vez.
+          </p>
+        )}
         <label htmlFor="codigo" className="mb-2 block text-sm font-bold">Código de verificación</label>
         <input
           ref={codigoRef}
