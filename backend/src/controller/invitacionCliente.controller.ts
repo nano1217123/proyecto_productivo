@@ -26,7 +26,6 @@ export const invitacionClienteController = {
 
   consultar: asyncHandler(async (req, res) => {
     const invitacion = await service.consultar(req.body?.codigo);
-    if (!invitacion) throw new AppError(404, "La invitación no está disponible.");
     res.json({ invitacion });
   }),
 

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { AppError } from "../errors/AppError.js";
+import { validarDisponibilidad } from "../lib/disponibilidadInvitacion.js";
 import { esSedeValida, SEDES } from "../lib/sedes.js";
 import type { invitacionClienteRepository } from "../repositories/invitacionCliente.repository.js";
 
@@ -60,17 +61,18 @@ export function createInvitacionClienteService(repository: typeof invitacionClie
     },
 
     async consultar(codigo: unknown) {
-      if (!esCodigoValido(codigo)) return null;
+      if (!esCodigoValido(codigo)) throw new AppError(404, "El código de invitación no es válido.");
 
-      const invitacion = await repository.buscarVigente(hashCodigo(codigo), new Date());
-      if (!invitacion) return null;
+      const invitacion = await repository.buscarPorCodigoHash(hashCodigo(codigo));
+      validarDisponibilidad(invitacion);
 
       const sede = SEDES.find(({ slug }) => slug === invitacion.gymSlug);
-      return sede ? { sede, venceEn: invitacion.venceEn } : null;
+      if (!sede) throw new AppError(404, "La sede de esta invitación ya no está disponible.");
+      return { sede, venceEn: invitacion.venceEn };
     },
 
     async canjear(usuarioId: string, codigo: unknown) {
-      if (!esCodigoValido(codigo)) throw new AppError(404, "La invitación no está disponible.");
+      if (!esCodigoValido(codigo)) throw new AppError(404, "El código de invitación no es válido.");
       return repository.canjear(usuarioId, hashCodigo(codigo));
     },
   };

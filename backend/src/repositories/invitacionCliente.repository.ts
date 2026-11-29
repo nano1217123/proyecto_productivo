@@ -1,6 +1,7 @@
 import { prisma } from "../lib/prisma.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../errors/AppError.js";
+import { validarDisponibilidad } from "../lib/disponibilidadInvitacion.js";
 import { esSedeValida } from "../lib/sedes.js";
 import { vincularClienteEnTransaccion } from "./gestion.repository.js";
 
@@ -64,10 +65,10 @@ export const invitacionClienteRepository = {
     }, { isolationLevel: "ReadCommitted" });
   },
 
-  async buscarVigente(codigoHash: string, ahora: Date) {
+  async buscarPorCodigoHash(codigoHash: string) {
     return prisma.invitacionCliente.findUnique({
-      where: { codigoHash, venceEn: { gt: ahora }, revocadoEn: null, canjeadoEn: null },
-      select: { gymSlug: true, venceEn: true },
+      where: { codigoHash },
+      select: { gymSlug: true, venceEn: true, revocadoEn: true, canjeadoEn: true },
     });
   },
 
@@ -90,17 +91,13 @@ export const invitacionClienteRepository = {
             where: { codigoHash },
             select: { ...metadata, canjeadoPor: true },
           });
-          if (!invitacion || !esSedeValida(invitacion.gymSlug)) {
-            throw new AppError(404, "La invitación no está disponible.");
-          }
-          const { id, gymSlug } = invitacion;
-          if (invitacion.canjeadoEn && invitacion.canjeadoPor === usuarioId) {
-            return { estado: "ya_canjeada", gymSlug } as const;
+          if (invitacion?.canjeadoEn && invitacion.canjeadoPor === usuarioId) {
+            return { estado: "ya_canjeada", gymSlug: invitacion.gymSlug } as const;
           }
           const ahora = new Date();
-          if (invitacion.canjeadoEn || invitacion.revocadoEn || invitacion.venceEn <= ahora) {
-            throw new AppError(404, "La invitación no está disponible.");
-          }
+          validarDisponibilidad(invitacion, ahora);
+          const { id, gymSlug } = invitacion;
+          if (!esSedeValida(gymSlug)) throw new AppError(404, "La sede de esta invitación ya no está disponible.");
 
           if (cuenta.miembroSede?.gymSlug === gymSlug) {
             throw new AppError(409, "Ya perteneces a esta sede.");

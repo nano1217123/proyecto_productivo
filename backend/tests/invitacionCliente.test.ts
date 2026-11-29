@@ -18,9 +18,9 @@ test("crea con hash y permite consultar varias veces sin consumir", async () => 
       registros.set(codigoHash, { gymSlug, venceEn });
       return { id: "invitacion", gymSlug, venceEn };
     },
-    async buscarVigente(hash, ahora) {
+    async buscarPorCodigoHash(hash) {
       const registro = registros.get(hash);
-      return registro && registro.venceEn > ahora ? registro : null;
+      return registro ? { ...registro, revocadoEn: null, canjeadoEn: null } : null;
     },
   });
 
@@ -35,7 +35,7 @@ test("crea con hash y permite consultar varias veces sin consumir", async () => 
   assert.equal((await service.consultar(primera.codigo))?.sede.slug, "jj-poblado");
   assert.deepEqual(await service.consultar(primera.codigo), await service.consultar(primera.codigo));
   for (const registro of registros.values()) registro.venceEn = new Date(0);
-  assert.equal(await service.consultar(primera.codigo), null);
+  await assert.rejects(service.consultar(primera.codigo), { statusCode: 404, message: /venció/ });
 });
 
 test("rechaza la creación denegada y evita consultar códigos mal formados", async () => {
@@ -46,7 +46,7 @@ test("rechaza la creación denegada y evita consultar códigos mal formados", as
       intentos++;
       return null;
     },
-    async buscarVigente() {
+    async buscarPorCodigoHash() {
       assert.fail("Un código mal formado no debería llegar al repositorio");
     },
   });
@@ -54,5 +54,5 @@ test("rechaza la creación denegada y evita consultar códigos mal formados", as
   assert.equal(intentos, 0);
   await assert.rejects(service.crear("admin", "jj-poblado"), { statusCode: 403 });
   assert.equal(intentos, 1);
-  assert.equal(await service.consultar("invalido"), null);
+  await assert.rejects(service.consultar("invalido"), { statusCode: 404, message: /no es válido/ });
 });

@@ -127,8 +127,13 @@ test("gestiona invitaciones por sede y consulta códigos sin consumirlos", async
   assert.equal((await revocar(vencida.id)).status, 409);
   assert.equal((await revocar(usada.id)).status, 409);
 
-  for (const codigo of [vencida.codigo, revocada.codigo, usada.codigo, "inválido", {}, "A".repeat(32)]) {
-    assert.equal((await consultar(codigo)).status, 404);
+  for (const [codigo, mensaje] of [
+    [vencida.codigo, /venció/], [revocada.codigo, /revocada/], [usada.codigo, /usada/],
+    ["inválido", /no es válido/], [{}, /no es válido/], ["A".repeat(32), /no es válido/],
+  ] as const) {
+    const respuesta = await consultar(codigo);
+    assert.equal(respuesta.status, 404);
+    assert.match((await respuesta.json()).message, mensaje);
   }
   const listado = await request(sede, "GET", admin);
   assert.equal(listado.status, 200);
