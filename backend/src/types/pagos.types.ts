@@ -177,6 +177,12 @@ export interface ConciliarPagoInput {
 export interface ResultadoConciliacionPago {
   pago: PagoIntentoOutput;
   conciliacion: "aplicado" | "sin_cambios" | "no_necesaria" | "en_espera";
+  // true solo si esta conciliación consultó a Wompi y confirmó que no hay
+  // transacciones PENDING ni APPROVED para la referencia, y el intento quedó
+  // rechazado, con error o pendiente sin transacción: puede ofrecerse un
+  // pago nuevo. false si no se consultó (en_espera), no hace falta o el
+  // resultado sigue abierto.
+  puede_reintentar: boolean;
 }
 
 // Intento con los datos necesarios para decidir quién puede consultarlo.
@@ -214,6 +220,10 @@ export interface PagoIntentoOutput {
   estado: string;
   creado_en: Date;
   actualizado_en: Date;
+  // true si Wompi ya registró una transacción para este intento. Un
+  // PENDIENTE sin transacción es un checkout que no se completó (por ejemplo,
+  // se cerró sin pagar): no hubo cobro.
+  transaccion_registrada: boolean;
   // Solo en pagos de sede: estado y vigencia actuales de la sede y período
   // que concedió este pago. Los pagos particulares no lo incluyen.
   suscripcion?: SuscripcionSedeOutput;
