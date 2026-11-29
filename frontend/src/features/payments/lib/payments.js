@@ -191,25 +191,39 @@ function destinoPagos(pago) {
 
 // Qué muestra la página de resultado para un intento consultado al backend:
 // etiqueta, título, explicación, una nota opcional y las acciones (la
-// principal primero). `consultando` indica que la página todavía consulta y
-// concilia sola (ventana automática); si no, el usuario usa «Consultar de
-// nuevo», que repite la misma consulta y conciliación sobre el mismo intento
-// y nunca crea otro pago.
-export function presentacionResultado(pago, { consultando = false } = {}) {
+// principal primero).
+// - `consultando`: la página todavía consulta y concilia sola (ventana
+//   automática); si no, el usuario usa «Consultar de nuevo», que repite la
+//   misma consulta y conciliación sobre el mismo intento y nunca crea otro.
+// - `cierreConfirmado`: la última conciliación consultó a Wompi y confirmó
+//   que no hay transacciones pendientes ni aprobadas (puede_reintentar). Solo
+//   entonces se ofrece «Intentar el pago de nuevo».
+// - `errorConciliacion`: la última consulta a Wompi falló.
+export function presentacionResultado(pago, { consultando = false, cierreConfirmado = false, errorConciliacion = false } = {}) {
   const destino = destinoPagos(pago);
   const consultar = { tipo: "consultar", texto: "Consultar de nuevo" };
   const reintentar = { tipo: "enlace", texto: "Intentar el pago de nuevo", href: destino.href };
   const volver = { tipo: "enlace", texto: destino.volver, href: destino.href };
+  const avisoError = "No pudimos comunicarnos con Wompi para verificarlo. Vuelve a consultar en unos segundos.";
 
+  if (pago.estado === "PENDIENTE" && !pago.transaccion_registrada && !cierreConfirmado) {
+    // Sin transacción registrada, pero sin confirmar con Wompi: el pago puede
+    // estar aprobado y el webhook venir retrasado. No se ofrece pagar otra vez.
+    return {
+      etiqueta: "Sin confirmar", tono: "pendiente", titulo: "Aún no pudimos confirmar el estado del pago",
+      descripcion: consultando
+        ? "Estamos verificando con Wompi si este intento tiene un pago registrado. No inicies otro pago hasta saberlo."
+        : "Wompi todavía no nos ha confirmado si este intento tiene un pago registrado. Pulsa «Consultar de nuevo» antes de iniciar otro pago.",
+      nota: errorConciliacion ? avisoError : null,
+      acciones: [consultar, volver],
+    };
+  }
   if (pago.estado === "PENDIENTE" && !pago.transaccion_registrada) {
-    // El checkout se abrió pero Wompi no registra ningún pago: se cerró o no
-    // se terminó. No hubo cobro.
+    // Confirmado con Wompi: no hay ningún pago para este intento. No hubo cobro.
     return {
       etiqueta: "Sin completar", tono: "pendiente", titulo: "Pago sin completar",
-      descripcion: "Wompi todavía no registra ningún pago para este intento. Si cerraste el checkout o no terminaste de pagar, no se hizo ningún cobro.",
-      nota: consultando
-        ? "Si estás terminando el pago en otra pestaña, esta página lo detectará sola."
-        : "Si terminaste de pagar en Wompi hace poco, pulsa «Consultar de nuevo».",
+      descripcion: "Wompi no registra ningún pago para este intento: el checkout se cerró o no se terminó. No se hizo ningún cobro.",
+      nota: null,
       acciones: [reintentar, consultar],
     };
   }
@@ -224,14 +238,18 @@ export function presentacionResultado(pago, { consultando = false } = {}) {
     };
   }
   if (pago.estado === "RECHAZADO" || pago.estado === "ERROR") {
+    // Wompi permite reintentar en la misma ventana: hasta confirmar que no
+    // hay otra transacción en curso, no se ofrece un pago nuevo.
     const info = ESTADOS_PAGO[pago.estado];
     return {
       etiqueta: pago.estado === "ERROR" ? "Error" : "Rechazado", tono: "error", titulo: info.titulo,
       descripcion: info.descripcion,
-      nota: consultando
-        ? "Si volviste a intentarlo en la misma ventana de Wompi, lo estamos verificando automáticamente durante unos minutos."
-        : "Si volviste a intentarlo en la misma ventana de Wompi, pulsa «Consultar de nuevo» para verificarlo.",
-      acciones: [reintentar, consultar],
+      nota: errorConciliacion ? avisoError
+        : cierreConfirmado ? "Comprobamos con Wompi que no hay otro pago en curso para este intento."
+        : consultando
+          ? "Estamos comprobando con Wompi que no hayas vuelto a intentarlo en la misma ventana antes de ofrecerte un pago nuevo."
+          : "Si volviste a intentarlo en la misma ventana de Wompi, pulsa «Consultar de nuevo» para verificarlo.",
+      acciones: cierreConfirmado ? [reintentar, consultar] : [consultar, volver],
     };
   }
   if (pago.estado === "APROBADO") {

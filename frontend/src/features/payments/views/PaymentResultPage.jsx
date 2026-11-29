@@ -123,6 +123,11 @@ function PaymentResult() {
   const [pago, setPago] = useState(null);
   const [error, setError] = useState(null); // { tipo, mensaje }
   const [ronda, setRonda] = useState(0);
+  // Lo que confirmó la última conciliación con Wompi sobre este intento:
+  // cierre = no hay transacciones pendientes ni aprobadas (puede_reintentar);
+  // fallo = la consulta a Wompi falló. Sin conciliación, el cierre no está
+  // confirmado y no se ofrece un pago nuevo.
+  const [conciliacion, setConciliacion] = useState({ cierre: false, fallo: false });
   const inicioRef = useRef(0);
   // Zona del estado: recibe el foco al pulsar «Consultar de nuevo», porque
   // ese botón puede desaparecer mientras se consulta.
@@ -167,12 +172,18 @@ function PaymentResult() {
     async function conciliar() {
       ultimaConciliacion = Date.now();
       try {
-        const { pago: conciliado } = await paymentsApi.reconcilePayment(referencia, {
+        const respuesta = await paymentsApi.reconcilePayment(referencia, {
           signal: controlador.signal,
         });
-        return conciliado ?? null;
+        // en_espera: el backend no consultó a Wompi; no hay información nueva.
+        if (respuesta?.conciliacion !== "en_espera") {
+          setConciliacion({ cierre: respuesta?.puede_reintentar === true, fallo: false });
+        }
+        return respuesta?.pago ?? null;
       } catch (err) {
         if (err?.name === "AbortError") throw err;
+        // Sin respuesta de Wompi el estado vuelve a ser incierto.
+        setConciliacion({ cierre: false, fallo: true });
         return null;
       }
     }
@@ -251,7 +262,9 @@ function PaymentResult() {
   }, []);
 
   const consultando = fase === "consultando";
-  const vista = pago ? presentacionResultado(pago, { consultando }) : null;
+  const vista = pago
+    ? presentacionResultado(pago, { consultando, cierreConfirmado: conciliacion.cierre, errorConciliacion: conciliacion.fallo })
+    : null;
 
   return (
     <main className="min-h-screen px-6 py-10 bg-[#171817] text-[#f2f4ef] flex items-center justify-center">

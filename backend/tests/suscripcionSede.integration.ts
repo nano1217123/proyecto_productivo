@@ -19,6 +19,8 @@ const LLAVE_PRIVADA = "prv_test_integracion";
 type Tx = { id: string; reference: string; status: string; amount_in_cents: number; currency: string; finalized_at?: string };
 const transacciones = new Map<string, Tx>();
 const llamadasWompi: string[] = [];
+// Error temporal de Wompi al buscar transacciones por referencia.
+let fallarBusqueda = false;
 const wompi = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://wompi.test");
   llamadasWompi.push(`${req.method} ${url.pathname}${url.search}`);
@@ -30,6 +32,7 @@ const wompi = createServer((req, res) => {
     return tx ? json(200, { data: tx }) : json(404, { error: "NOT_FOUND" });
   }
   if (url.pathname === "/v1/transactions") {
+    if (fallarBusqueda) return json(503, { error: "temporalmente no disponible" });
     const ref = url.searchParams.get("reference");
     return json(200, { data: [...transacciones.values()].filter((t) => t.reference === ref) });
   }
@@ -490,6 +493,54 @@ test("página de resultado: consultar y conciliar el mismo intento no crea pagos
   const final = (await esperar(200, estado("adminP"), "rechazado")).pago;
   assert.deepEqual([final.estado, final.transaccion_registrada], ["RECHAZADO", true]);
   assert.equal(await intentos(), antes, "el rechazo tampoco crea pagos");
+});
+
+test("resultado incierto: aprobación con webhook retrasado y error temporal al conciliar", async () => {
+  const conciliar = (cuenta: Cuenta, referencia: string) => api("POST", "/pagos/conciliar", cuenta, { referencia });
+  const estado = async (cuenta: Cuenta, referencia: string) =>
+    (await esperar(200, api("GET", `/pagos/estado?referencia=${referencia}`, cuenta), `estado ${referencia}`)).pago;
+  const intentos = () => prisma.pagoIntento.count();
+
+  // 1. Wompi ya aprobó, pero el webhook no ha llegado.
+  const aprobado = (await checkout("adminB", SEDE_B)).pago.referencia;
+  const sedeB = await prisma.suscripcionSede.findUniqueOrThrow({ where: { gymSlug: SEDE_B } });
+  const txAprobada = transaccion(aprobado, "APPROVED", new Date(AHORA));
+  const antes = await intentos();
+  const sinConfirmar = await estado("adminB", aprobado);
+  assert.deepEqual([sinConfirmar.estado, sinConfirmar.transaccion_registrada], ["PENDIENTE", false], "sin webhook, el intento sigue sin transacción");
+  const conciliado = await esperar(200, conciliar("adminB", aprobado), "conciliar aprobación retrasada");
+  assert.deepEqual([conciliado.conciliacion, conciliado.pago.estado, conciliado.pago.transaccion_registrada, conciliado.puede_reintentar],
+    ["aplicado", "APROBADO", true, false]);
+  assert.equal(iso(await vigencia(SEDE_B)), iso(sumarMesCalendario(sedeB.vigenteHasta!, sedeB.diaCorte!)), "un mes, una vez");
+  assert.equal((await esperar(200, webhook(txAprobada), "webhook retrasado")).resultado, "duplicado");
+  assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pago: { referencia: aprobado } } }), 1);
+  assert.equal(await intentos(), antes, "conciliar no crea pagos");
+
+  // 2. Error temporal de Wompi al conciliar: sigue incierto y se puede reintentar enseguida.
+  const conError = (await checkout("adminL", SEDE_L)).pago.referencia;
+  fallarBusqueda = true;
+  const fallo = await conciliar("adminL", conError);
+  assert.equal(fallo.status, 502, JSON.stringify(fallo.body));
+  const trasFallo = await estado("adminL", conError);
+  assert.deepEqual([trasFallo.estado, trasFallo.transaccion_registrada], ["PENDIENTE", false]);
+  fallarBusqueda = false;
+  const recuperada = await esperar(200, conciliar("adminL", conError), "conciliar tras el error");
+  assert.deepEqual([recuperada.conciliacion, recuperada.puede_reintentar], ["sin_cambios", true], "Wompi confirma que no hay pago: se puede reintentar");
+  assert.equal((await esperar(200, conciliar("adminL", conError), "conciliar enseguida")).puede_reintentar, false, "en_espera no confirma nada");
+
+  // 3. Transacción PENDING en Wompi sin webhook: se registra y no se puede reintentar.
+  const pendiente = (await checkout("adminP2", SEDE_P)).pago.referencia;
+  transaccion(pendiente, "PENDING", null);
+  const conPendiente = await esperar(200, conciliar("adminP2", pendiente), "conciliar pendiente");
+  assert.deepEqual([conPendiente.conciliacion, conPendiente.pago.estado, conPendiente.pago.transaccion_registrada, conPendiente.puede_reintentar],
+    ["aplicado", "PENDIENTE", true, false]);
+
+  // 4. Rechazado sin otras transacciones: la conciliación confirma el cierre.
+  const rechazado = (await checkout("adminB", SEDE_B)).pago.referencia;
+  await esperar(200, webhook(transaccion(rechazado, "DECLINED", new Date(AHORA))), "rechazo");
+  const cierre = await esperar(200, conciliar("adminB", rechazado), "conciliar rechazo");
+  assert.deepEqual([cierre.pago.estado, cierre.puede_reintentar], ["RECHAZADO", true]);
+  assert.equal(await intentos(), antes + 3, "solo los checkouts crearon intentos");
 });
 
 test("la base impide conceder dos veces el mismo pago o usar otra sede u otro plan", async () => {

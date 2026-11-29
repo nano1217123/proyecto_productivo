@@ -21,14 +21,20 @@ El administrador de un gimnasio paga a JJ GYM, mes a mes, el software de cada se
 
 Consulta y concilia siempre el mismo intento: `GET /api/pagos/estado` y `POST /api/pagos/conciliar`, de forma automática durante 15 minutos desde la creación del intento y después con «Consultar de nuevo». Ninguna de las dos crea pagos. El intento incluye `transaccion_registrada` (si Wompi ya registró una transacción, sin exponer su id), que permite distinguir:
 
+`transaccion_registrada: false` no basta para saber que no hubo pago: Wompi puede haberlo aprobado con el webhook aún en camino. Por eso la conciliación responde `puede_reintentar`, que solo es `true` cuando acaba de consultar a Wompi por la referencia y comprobó que no hay transacciones `PENDING` ni `APPROVED` y que el intento quedó cerrado (`RECHAZADO`, `ERROR` o `PENDIENTE` sin transacción). Es `false` si la conciliación no consultó a Wompi (`en_espera`, `no_necesaria`). Si Wompi falla, la ruta responde 502 y la referencia se puede volver a consultar de inmediato.
+
+Si la conciliación encuentra una transacción `PENDING` para un intento sin transacción, la registra, y el intento pasa a «Pago pendiente».
+
 | Caso | Qué muestra | Acción principal | Otra acción |
 |---|---|---|---|
-| Checkout cerrado o sin terminar (`PENDIENTE` sin transacción) | «Pago sin completar»: no se hizo ningún cobro | Intentar el pago de nuevo | Consultar de nuevo |
+| `PENDIENTE` sin transacción, sin confirmar con Wompi (aún no se concilia, `en_espera` o Wompi falló) | «Aún no pudimos confirmar el estado del pago»; si Wompi falló, lo indica | Consultar de nuevo | Volver al panel |
+| `PENDIENTE` sin transacción y `puede_reintentar` | «Pago sin completar»: no se hizo ningún cobro | Intentar el pago de nuevo | Consultar de nuevo |
 | Pago pendiente en Wompi (`PENDIENTE` con transacción) | «Pago pendiente», con el aviso de no iniciar otro pago para no pagar dos veces | Consultar de nuevo | Volver al panel |
-| Rechazado o error | Sin cobro; si se reintentó en la misma ventana de Wompi, se verifica | Intentar el pago de nuevo | Consultar de nuevo |
+| Rechazado o error, sin confirmar el cierre | Sin cobro; se comprueba si se reintentó en la misma ventana de Wompi | Consultar de nuevo | Volver al panel |
+| Rechazado o error y `puede_reintentar` | Sin cobro y sin otro pago en curso | Intentar el pago de nuevo | Consultar de nuevo |
 | Aprobado o anulado | Estado final y, en sedes, la vigencia | Volver al panel | — |
 
-«Intentar el pago de nuevo» lleva al panel de suscripciones de sedes (admin) o a la página de pagos (particular). El intento nuevo solo se crea cuando el usuario confirma «Pagar con Wompi».
+Mientras el resultado sea incierto, la página nunca ofrece iniciar otro pago. «Intentar el pago de nuevo» lleva al panel de suscripciones de sedes (admin) o a la página de pagos (particular). El intento nuevo solo se crea cuando el usuario confirma «Pagar con Wompi».
 
 ## Regla de vigencia
 
