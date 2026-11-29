@@ -24,6 +24,82 @@ Aplicación web para organizar el entrenamiento personal y gestionar la relació
 
 ## 1. Alcance y estado
 
+La auditoría original corresponde a `9e05978`. La rama documental incorpora además `origin/dev` hasta `1a40a3bab32967ea0fdc7f0b676bea26905e27d9`. La sección 1.1 describe los cambios que amplían o sustituyen los contratos originales. Los resultados de pruebas citados en la sección 14 corresponden a la auditoría original.
+
+### 1.1 Cambios incorporados desde dev
+
+| Área | Comportamiento vigente después de la integración | Evidencia |
+| --- | --- | --- |
+| Pago y renovación de sede | Wompi Sandbox es el entorno documentado para ensayo. Una aprobación verificada activa, reactiva o renueva un mes calendario de la sede asociada al intento. La renovación anticipada empieza al vencimiento vigente. Se conserva el día de corte en America/Bogota y se ajusta al último día de los meses más cortos. El plan particular conserva pendiente la regla de vigencia. | [Suscripción de sede](backend/docs/suscripcion-sede.md), [regla de fechas](backend/src/lib/suscripcionSede.ts) |
+| Integridad de la vigencia | El período se concede en la misma transacción que la aprobación. Hay unicidad por pago y por sede/fecha de inicio. Una segunda aprobación para la misma referencia queda para revisión. El estado de sede vencida es informativo. | [Repositorio](backend/src/repositories/pagos.repository.ts), [migración](backend/prisma/migrations/20261202120000_suscripciones_sede/migration.sql) |
+| Resultado de pago | Consulta y concilia el mismo intento. La interfaz ofrece iniciar otro solo cuando la conciliación con Wompi lo permite mediante `puede_reintentar`. Si el estado es incierto o pendiente, ofrece consultar de nuevo o volver. | [Resultado](frontend/src/features/payments/views/PaymentResultPage.jsx), [contrato](backend/docs/suscripcion-sede.md#página-de-resultado) |
+| Simulación de pagos | `GET /api/pagos/simulacion` comprueba disponibilidad y `POST /api/pagos/simulacion` crea un intento de prueba para una sede o reprocesa una referencia simulada. Exclusiva de `super_admin`, con `PAGOS_SIMULACION=true`, Sandbox y base aislada admitida. Reprocesar el mismo intento conserva el período concedido. | [Rutas](backend/src/routes/pagos.routes.ts), [guardas del entorno](backend/src/lib/pagosSimulacion.ts), [tarjeta](frontend/src/features/reports/SimulacionPagos.jsx) |
+| Administración de imágenes | El selector permite buscar ejercicios. `DELETE /api/ejercicios/:id/imagen` recibe `imagenActual`, exige admin o superadmin y actualiza la asociación solo si coincide. Devuelve 200 con `imagenUrl: null`, o 409 con la asociación vigente. El panel usa un SVG predeterminado para ausencia o error de carga. Se conserva el archivo remoto y el snapshot del historial. | [Contrato](backend/docs/quitar-imagen-ejercicio.md), [pestaña](frontend/src/features/admin/components/ImagesTab.jsx) |
+| Sesión y acceso directo | La protección del dashboard y el login preservan el destino mediante un retorno validado. | [Validador de destino](frontend/src/features/auth/returnTo.js), [guard](frontend/src/features/auth/components/RequireSession.jsx) |
+| Reportes y reseñas | El centro de reportes integra la tarjeta de simulación cuando está habilitada y usa estilos propios. Los cambios de composición de reseñas evitan paneles de moderación duplicados. Los contratos de exportación personal se detallan en su documento versionado. | [Centro](frontend/src/features/reports/CentroReportes.jsx), [CSS](frontend/src/features/reports/reports.css), [reseñas](frontend/src/features/reviews/views/ReviewsPage.jsx), [exportación](backend/docs/reportes-personales.md) |
+
+Los identificadores RF-013 y RN-012 del documento específico de suscripción pertenecen a su propia nomenclatura. En la matriz reconstruida de este README, el pago se vincula a MOD-11, RF-021 y RN-009; la baja de imagen amplía MOD-05, RF-010 y RN-004. Las integraciones con Wompi Sandbox por HTTPS siguen pendientes de verificación extremo a extremo según la guía de suscripción.
+
+#### Datos agregados por la migración de suscripción
+
+El esquema integrado contiene 28 modelos. Además de las tres tablas siguientes, `pagos_intentos` incorpora `ambiente` y la unicidad compuesta de ID, sede y plan para las FKs de vigencia. No se ejecutó la migración durante la resolución.
+
+
+**`suscripciones_sede`**. [Modelo Prisma](backend/prisma/schema.prisma#L448).
+
+```prisma
+model SuscripcionSede {
+  gymSlug       String    @id @map("gym_slug") @db.VarChar(64)
+  vigenteHasta  DateTime? @map("vigente_hasta") @db.Timestamptz(6)
+  diaCorte      Int?      @map("dia_corte") @db.SmallInt
+  ultimoPagoId  String?   @map("ultimo_pago_id") @db.Uuid
+  creadoEn      DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
+  actualizadoEn DateTime  @default(now()) @updatedAt @map("actualizado_en") @db.Timestamptz(6)
+  ultimoPago PagoIntento?            @relation(fields: [ultimoPagoId], references: [id], onDelete: Restrict, map: "suscripciones_sede_ultimo_pago_id_fkey")
+  periodos   SuscripcionSedePeriodo[]
+  @@map("suscripciones_sede")
+}
+```
+
+**`suscripciones_sede_periodos`**. [Modelo Prisma](backend/prisma/schema.prisma#L466).
+
+```prisma
+model SuscripcionSedePeriodo {
+  id                 String   @id @db.Uuid
+  gymSlug            String   @map("gym_slug") @db.VarChar(64)
+  plan               String   @default("suscripcion_sede") @db.VarChar(40)
+  pagoId             String   @unique(map: "suscripciones_sede_periodos_pago_id_key") @map("pago_id") @db.Uuid
+  wompiTransaccionId String   @map("wompi_transaccion_id") @db.VarChar(64)
+  tipo               String   @db.VarChar(20)
+  aprobadoEn         DateTime @map("aprobado_en") @db.Timestamptz(6)
+  desde              DateTime @db.Timestamptz(6)
+  hasta              DateTime @db.Timestamptz(6)
+  creadoEn           DateTime @default(now()) @map("creado_en") @db.Timestamptz(6)
+  pago        PagoIntento     @relation(fields: [pagoId, gymSlug, plan], references: [id, gymSlug, plan], onDelete: Restrict, map: "suscripciones_sede_periodos_pago_fkey")
+  suscripcion SuscripcionSede @relation(fields: [gymSlug], references: [gymSlug], onDelete: Restrict, map: "suscripciones_sede_periodos_gym_slug_fkey")
+  @@unique([gymSlug, desde], map: "suscripciones_sede_periodos_gym_slug_desde_key")
+  @@index([gymSlug, hasta], map: "suscripciones_sede_periodos_gym_slug_hasta_idx")
+  @@map("suscripciones_sede_periodos")
+}
+```
+
+**`pagos_transacciones_revision`**. [Modelo Prisma](backend/prisma/schema.prisma#L489).
+
+```prisma
+model PagoTransaccionRevision {
+  id                    String   @id @db.Uuid
+  pagoId                String   @map("pago_id") @db.Uuid
+  wompiTransaccionId    String   @map("wompi_transaccion_id") @db.VarChar(64)
+  transaccionAplicadaId String?  @map("transaccion_aplicada_id") @db.VarChar(64)
+  motivo                String   @db.VarChar(40)
+  origen                String   @db.VarChar(40)
+  detectadoEn           DateTime @default(now()) @map("detectado_en") @db.Timestamptz(6)
+  pago PagoIntento @relation(fields: [pagoId], references: [id], onDelete: Restrict, map: "pagos_transacciones_revision_pago_id_fkey")
+  @@unique([pagoId, wompiTransaccionId], map: "pagos_transacciones_revision_pago_id_wompi_transaccion_id_key")
+  @@map("pagos_transacciones_revision")
+}
+```
+
 El público incluye visitantes que evalúan el producto, personas que entrenan por cuenta propia, clientes vinculados, operadores de sede y supervisores globales. El código permite recorrer desde el registro hasta la gestión de actividad personal y las operaciones administrativas acotadas. La disponibilidad de Neon, correo, OAuth, imágenes y pagos depende del entorno y de los servicios configurados.
 
 | Estado | Interpretación |
@@ -1133,7 +1209,7 @@ Las firmas incluyen parámetros, controladores y guards. Para los contratos con 
 
 ## 9. Datos y migraciones
 
-PostgreSQL es la fuente persistente. Prisma describe 25 modelos y enums de moderación. `@map` y `@@map` distinguen nombres del cliente y SQL. `? ` indica nullable/opcional en Prisma; las listas de relación son navegaciones del ORM. `@default` registra valores predeterminados; las migraciones contienen tipos SQL, FKs, índices parciales, restricciones y cambios de esquema que Prisma no expresa de manera completa. El catálogo de sedes usa slugs controlados por código; el catálogo nutricional usa IDs del catálogo embebido. No se consultó la base desplegada. La secuencia de archivos de migración es evidencia del repositorio y sus prefijos no prueban cuándo se aplicaron.
+PostgreSQL es la fuente persistente. El corte original de Prisma describe 25 modelos y enums de moderación. La ampliación a 28 se documenta en la sección 1.1. `@map` y `@@map` distinguen nombres del cliente y SQL. `? ` indica nullable/opcional en Prisma; las listas de relación son navegaciones del ORM. `@default` registra valores predeterminados; las migraciones contienen tipos SQL, FKs, índices parciales, restricciones y cambios de esquema que Prisma no expresa de manera completa. El catálogo de sedes usa slugs controlados por código; el catálogo nutricional usa IDs del catálogo embebido. No se consultó la base desplegada. La secuencia de archivos de migración es evidencia del repositorio y sus prefijos no prueban cuándo se aplicaron.
 
 ```mermaid
 erDiagram
@@ -4444,7 +4520,7 @@ Las tablas y fichas de esta sección constituyen una reconstrucción documental.
 | RN-006 | La sesión activa valida revisión y entradas por modalidad; historial usa entrenamientos del actor. | Guardado o conflicto, cierre en estado finalizado/cancelado y propiedad en acciones. | [sesión](backend/src/repositories/sesionEntrenamiento.repository.ts), [historial](backend/src/repositories/historial.repository.ts) |
 | RN-007 | Progreso restringido a roles personales; rango de peso 20–300 kg; altura entera positiva de hasta 300 cm. | Datos propios, validación de entrada, modificación o 204. | [progreso](backend/src/routes/progreso.routes.ts), [perfil](backend/src/routes/perfil.routes.ts) |
 | RN-008 | Catálogo nutricional verifica alimento y unidad; los datos y referencias pertenecen al actor. | Aporte calculado, registro válido o rechazo; favoritos idempotentes por clave. | [nutrición](backend/src/nutrition) |
-| RN-009 | Los únicos pagadores son particular y admin; importe/moneda/ambiente deben coincidir con Wompi. | Suscripción activada ante aprobación válida; incompatibilidades fallan. | [pagos](backend/src/service/pagos.service.ts) |
+| RN-009 | Los únicos pagadores son particular y admin; importe/moneda/ambiente deben coincidir con Wompi. | Vigencia de sede concedida ante aprobación válida; incompatibilidades fallan. | [pagos](backend/src/service/pagos.service.ts) |
 | RN-010 | Una reseña vigente por usuario y sede; calificación de 1 a 5 y comentario válido. | Alta/edición/retiro, conflicto si existe reseña vigente. | [reseñas](backend/docs/resenas-propias.md), [validador](backend/src/validator/resenas.validator.ts) |
 | RN-011 | Administración de respuestas/decisiones acotada por sede; supervisión global solo por superadmin. | Trazabilidad de respuesta/denuncia/decisión; rechazo de alcance. | [moderación](backend/src/repositories/moderacionResenas.repository.ts), [rutas](backend/src/routes/resenas.routes.ts) |
 | RN-012 | Reportes restringen fechas, scope y límites de generación y registran auditoría. | Archivo o rechazo por permisos, volumen, cuota, auditoría o filtros. | [auditoría](backend/docs/auditoria-reportes.md), [reportes](backend/src/service/reportesMembresias.service.ts) |

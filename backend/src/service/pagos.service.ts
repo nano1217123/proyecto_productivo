@@ -36,7 +36,15 @@ import {
   type OpcionPago,
   type PagoIntentoOutput,
   type PlanSuscripcion,
+  type ResultadoAplicacionWompi,
+  type ResultadoSimulacionPago,
+  type SedeSimulacion,
+  type SimularPagoInput,
 } from "../types/pagos.types.js";
+import { randomUUID } from "node:crypto";
+import { estadoSuscripcionSede } from "../lib/suscripcionSede.js";
+import { PREFIJO_TRANSACCION_SIMULADA, PROVEEDOR_SIMULACION } from "../lib/pagosSimulacion.js";
+import { SEDES, esSedeValida } from "../lib/sedes.js";
 import type { TipoUsuario } from "../types/usuario.types.js";
 
 // Roles que pueden iniciar pagos. cliente (paga directamente al gimnasio)
@@ -110,9 +118,6 @@ function esEstadoRecuperable(estado: EstadoPago): boolean {
 // por si el pagador reintentó y Wompi aprobó otra transacción.
 const ESTADOS_CONCILIABLES: readonly EstadoPago[] = ["PENDIENTE", ...ESTADOS_RECUPERABLES];
 
-// Este paso solo admite Sandbox: environment "test" en los eventos.
-const AMBIENTE_WOMPI = "test";
-
 const MSG_WEBHOOK_NO_CONFIGURADO =
   "El webhook de pagos no está configurado.";
 const MSG_CONCILIACION_NO_CONFIGURADA =
@@ -136,6 +141,18 @@ export function createPagosService(
   }),
   ahora: () => number = Date.now
 ) {
+  // La simulación solo existe con PAGOS_SIMULACION=true, base aislada y
+  // Sandbox (404 si no), y solo la usa super_admin (403 para cualquier otro
+  // rol, aunque llame al endpoint directamente).
+  function exigirSimulacion(rol: TipoUsuario) {
+    if (!config.simulacionHabilitada || config.ambiente !== "test") {
+      throw new AppError(404, "La simulación de pagos no está disponible.");
+    }
+    if (rol !== "super_admin") {
+      throw new AppError(403, "Solo un super administrador puede simular pagos.");
+    }
+  }
+
   function exigirRolPagador(rol: TipoUsuario): RolPagador {
     if (!esRolPagador(rol)) {
       throw new AppError(403, "Tu rol no puede realizar pagos de suscripción.");
@@ -176,6 +193,23 @@ export function createPagosService(
     return pago;
   }
 
+  // Añade a un pago de sede el estado actual de la suscripción de esa sede
+  // y el período que concedió el pago. Los pagos particulares no cambian.
+  async function conVigencia(pago: PagoIntentoOutput): Promise<PagoIntentoOutput> {
+    if (pago.plan !== "suscripcion_sede" || !pago.gym_slug) return pago;
+    const vigencia = await repository.findVigenciaDePago(pago.referencia);
+    const vigenteHasta = vigencia?.vigenteHasta ?? null;
+    return {
+      ...pago,
+      suscripcion: {
+        gym_slug: pago.gym_slug,
+        estado: estadoSuscripcionSede(vigenteHasta, new Date(ahora())),
+        vigente_hasta: vigenteHasta,
+        periodo_pago: vigencia?.periodo ?? null,
+      },
+    };
+  }
+
   // Verifica una transacción con la API de Wompi y aplica su estado al
   // intento. Lo comparten el webhook y la conciliación:
   // - la transacción consultada por id debe tener la referencia, la moneda
@@ -192,6 +226,17 @@ export function createPagosService(
     if (!config.privateKey) {
       console.error(`${origen} rechazado: falta WOMPI_PRIVATE_KEY.`);
       throw new AppError(503, MSG_WEBHOOK_NO_CONFIGURADO);
+    }
+    // La API consultada es la del ambiente configurado: el intento debe
+    // haberse creado en ese mismo ambiente.
+    if (intento.ambiente !== config.ambiente) {
+      console.warn(`${origen}: el intento ${intento.referencia} es del ambiente "${intento.ambiente}".`);
+      throw new AppError(422, "El pago no corresponde al ambiente configurado.");
+    }
+    // Un pago simulado no admite transacciones de Wompi.
+    if (intento.proveedor !== "wompi") {
+      console.warn(`${origen}: ${intento.referencia} es un pago simulado; se ignora la transacción ${transaccionId}.`);
+      throw new AppError(409, "Este pago es una simulación y no admite transacciones de Wompi.");
     }
     let verificada: TransaccionWompi | null;
     try {
@@ -242,25 +287,30 @@ export function createPagosService(
   ): Promise<ResultadoWebhookWompi> {
     const estado = ESTADO_POR_STATUS_WOMPI[verificada.status];
     const previa = intento.wompiTransaccionId;
-    let aplicado: boolean;
+    // Momento de aprobación según Wompi (verificado con la API). La vigencia
+    // de una sede cuenta desde aquí o desde su vencimiento actual.
+    const aprobadoEn = verificada.finalizadaEn ?? new Date(ahora());
+    let resultado: ResultadoAplicacionWompi;
 
     if (!previa || previa === verificada.id) {
-      aplicado = await repository.aplicarEstadoWompi({
+      resultado = await repository.aplicarEstadoWompi({
         pagoId: intento.id,
         transaccionId: verificada.id,
         estado,
         estadosPrevios: ESTADOS_PREVIOS[estado],
         eventoEn,
+        aprobadoEn,
       });
     } else if (verificada.status === "APPROVED" && esEstadoRecuperable(intento.estado)) {
-      aplicado = await repository.recuperarAprobacionWompi({
+      resultado = await repository.recuperarAprobacionWompi({
         pagoId: intento.id,
         transaccionIdAnterior: previa,
         estadosPrevios: ESTADOS_RECUPERABLES,
         transaccionId: verificada.id,
         eventoEn,
+        aprobadoEn,
       });
-      if (aplicado) {
+      if (resultado.aplicado) {
         console.info(
           `${origen}: aprobación recuperada para ${intento.referencia} (${intento.estado} con ${previa} → APROBADO con ${verificada.id}).`
         );
@@ -271,6 +321,15 @@ export function createPagosService(
       );
       return { resultado: "ignorado", referencia: intento.referencia, estado: intento.estado };
     } else if (verificada.status === "APPROVED" && intento.estado !== "PENDIENTE") {
+      // Posible cobro doble: se guarda la evidencia y no se concede un
+      // segundo período por este intento.
+      await repository.registrarTransaccionEnRevision({
+        pagoId: intento.id,
+        transaccionId: verificada.id,
+        transaccionAplicadaId: previa,
+        motivo: "segunda_aprobacion",
+        origen,
+      });
       console.error(
         `[ALERTA PAGOS] ${origen}: segunda aprobación ${verificada.id} para ${intento.referencia}, ya ${intento.estado} con ${previa}. Se conserva ${previa}; revisar posible cobro doble.`
       );
@@ -280,7 +339,12 @@ export function createPagosService(
       throw new AppError(409, "El pago ya está asociado a otra transacción.");
     }
 
-    if (aplicado) {
+    if (resultado.aplicado) {
+      if (resultado.periodo) {
+        console.info(
+          `${origen}: ${intento.referencia} concede a ${intento.gymSlug} un período (${resultado.periodo.tipo}) hasta ${resultado.periodo.hasta.toISOString()}.`
+        );
+      }
       return { resultado: "aplicado", referencia: intento.referencia, estado };
     }
 
@@ -312,6 +376,88 @@ export function createPagosService(
   }
 
   return {
+    // true si la tarjeta «Simulación de pagos» de Reportes está disponible:
+    // PAGOS_SIMULACION=true, base aislada, ambiente de pruebas y super_admin.
+    simulacionDisponible(rol: TipoUsuario): boolean {
+      return config.simulacionHabilitada && config.ambiente === "test" && rol === "super_admin";
+    },
+
+    // Sedes del catálogo con el estado de su suscripción, para la tarjeta de
+    // simulación (solo super_admin).
+    async estadoSimulacion(rol: TipoUsuario): Promise<{ sedes: SedeSimulacion[] }> {
+      exigirSimulacion(rol);
+      const slugs = SEDES.map((s) => s.slug);
+      const vigencias = await repository.findSuscripcionesSede([...slugs]);
+      const momento = new Date(ahora());
+      return {
+        sedes: SEDES.map((s) => {
+          const vigenteHasta = vigencias.get(s.slug) ?? null;
+          return {
+            gym_slug: s.slug,
+            nombre: s.nombre,
+            suscripcion: { gym_slug: s.slug, estado: estadoSuscripcionSede(vigenteHasta, momento), vigente_hasta: vigenteHasta },
+          };
+        }),
+      };
+    },
+
+    // «Simular pago aprobado» (solo super_admin, desarrollo o ensayo).
+    // - Con gymSlug: crea un intento de prueba (proveedor "simulacion") para
+    //   esa sede del catálogo, con el importe del catálogo, y lo aprueba.
+    // - Con referencia: vuelve a aprobar ese mismo intento simulado; como ya
+    //   está APROBADO, el resultado es «duplicado» y no se suma otro mes.
+    // La aprobación pasa por aplicarTransaccionVerificada, el mismo camino que
+    // el webhook y la conciliación: UPDATE condicional y período de la sede
+    // en la misma transacción de PostgreSQL.
+    async simularPagoAprobado(
+      usuarioId: string,
+      rol: TipoUsuario,
+      input: SimularPagoInput
+    ): Promise<ResultadoSimulacionPago> {
+      exigirSimulacion(rol);
+
+      let intento: PagoIntentoWebhook | null;
+      if (input.referencia) {
+        intento = await repository.findIntentoPorReferencia(input.referencia);
+        if (!intento || intento.proveedor !== PROVEEDOR_SIMULACION || !intento.gymSlug) {
+          throw new AppError(404, "No encontramos ese pago simulado.");
+        }
+      } else {
+        if (!input.gymSlug) throw new AppError(400, "Selecciona la sede del pago simulado.");
+        if (!esSedeValida(input.gymSlug)) throw new AppError(404, "La sede no existe.");
+        const plan: PlanSuscripcion = "suscripcion_sede";
+        const { precioUsdCentavos, periodo } = CATALOGO_PLANES[plan];
+        const tasaUsdCop = parseTasaUsdCop(config.tasaUsdCop);
+        const montoEnCentavos = tasaUsdCop ? calcularMontoCopCentavos(precioUsdCentavos, tasaUsdCop) : null;
+        if (!tasaUsdCop || montoEnCentavos === null) throw new AppError(503, MSG_TASA_INVALIDA);
+        const referencia = `sim-${generarReferencia()}`;
+        await repository.crearIntento({
+          referencia, plan, periodo, usuarioId, gymSlug: input.gymSlug,
+          precioUsdCentavos, tasaUsdCop, montoEnCentavos, moneda: MONEDA_PAGOS,
+          ambiente: config.ambiente, proveedor: PROVEEDOR_SIMULACION,
+        });
+        intento = await repository.findIntentoPorReferencia(referencia);
+        if (!intento) throw new AppError(500, "No se pudo registrar el pago simulado.");
+      }
+
+      // Transacción simulada: la ya guardada al reprocesar, o una nueva.
+      const momento = new Date(ahora());
+      const transaccion: TransaccionWompi = {
+        id: intento.wompiTransaccionId ?? `${PREFIJO_TRANSACCION_SIMULADA}${randomUUID()}`,
+        reference: intento.referencia,
+        status: "APPROVED",
+        amountInCents: intento.montoEnCentavos,
+        currency: intento.moneda,
+        finalizadaEn: momento,
+      };
+      const resultado = await aplicarTransaccionVerificada(intento, transaccion, momento, "Simulación de pago", false);
+      console.info(`[SIMULACIÓN] ${intento.referencia} (${intento.gymSlug}): ${resultado.resultado}.`);
+
+      const encontrado = await repository.findIntentoConsultable({ referencia: intento.referencia, transaccionId: null });
+      if (!encontrado) throw new AppError(500, "No se pudo leer el pago simulado.");
+      return { resultado: resultado.resultado, pago: await conVigencia(encontrado.pago) };
+    },
+
     // Opciones que el usuario autenticado puede pagar, con el importe COP
     // calculado con la tasa vigente.
     async listarOpciones(usuarioId: string, rol: TipoUsuario): Promise<OpcionPago[]> {
@@ -332,8 +478,21 @@ export function createPagosService(
       });
 
       if (rolPagador === "admin") {
+        // Una opción por sede autorizada, con el estado de su suscripción.
         const sedes = await repository.findSedesAdministradas(usuarioId);
-        return sedes.map(crearOpcion);
+        const vigencias = await repository.findSuscripcionesSede(sedes);
+        const momento = new Date(ahora());
+        return sedes.map((gymSlug) => {
+          const vigenteHasta = vigencias.get(gymSlug) ?? null;
+          return {
+            ...crearOpcion(gymSlug),
+            suscripcion: {
+              gym_slug: gymSlug,
+              estado: estadoSuscripcionSede(vigenteHasta, momento),
+              vigente_hasta: vigenteHasta,
+            },
+          };
+        });
       }
       return [crearOpcion(null)];
     },
@@ -396,6 +555,7 @@ export function createPagosService(
         tasaUsdCop,
         montoEnCentavos,
         moneda: MONEDA_PAGOS,
+        ambiente: config.ambiente,
       });
 
       const firma = calcularFirmaIntegridad({
@@ -431,11 +591,12 @@ export function createPagosService(
       rol: TipoUsuario,
       consulta: ConsultaEstadoPagoInput
     ): Promise<PagoIntentoOutput> {
-      return buscarIntentoAutorizado(usuarioId, rol, consulta);
+      return conVigencia(await buscarIntentoAutorizado(usuarioId, rol, consulta));
     },
 
-    // Procesa un evento del webhook de Wompi. Solo actualiza el intento de
-    // pago; la activación de la suscripción queda para el siguiente paso.
+    // Procesa un evento del webhook de Wompi. Actualiza el intento de pago y,
+    // si un pago de sede queda APROBADO, le concede su período en la misma
+    // transacción (ver aplicarTransaccionVerificada).
     // Lanza AppError (respuesta distinta de 200, Wompi reintenta) cuando el
     // evento no es válido o no se pudo verificar.
     async procesarEventoWompi(
@@ -460,7 +621,7 @@ export function createPagosService(
         return { resultado: "ignorado" };
       }
 
-      if (evento.environment !== AMBIENTE_WOMPI) {
+      if (evento.environment !== config.ambiente) {
         console.warn(`Webhook de Wompi rechazado: ambiente "${evento.environment}".`);
         throw new AppError(422, "El evento no corresponde al ambiente configurado.");
       }
@@ -514,7 +675,7 @@ export function createPagosService(
         transaccionId: null,
       });
       if (!ESTADOS_CONCILIABLES.includes(consultable.estado as EstadoPago)) {
-        return { pago: consultable, conciliacion: "no_necesaria" };
+        return { pago: await conVigencia(consultable), conciliacion: "no_necesaria", puede_reintentar: false };
       }
 
       if (!config.privateKey) {
@@ -527,7 +688,8 @@ export function createPagosService(
       const momento = ahora();
       const anterior = ultimaConciliacion.get(consultable.referencia);
       if (anterior !== undefined && momento - anterior < ESPERA_CONCILIACION_MS) {
-        return { pago: consultable, conciliacion: "en_espera" };
+        // No se consultó a Wompi: no hay información nueva para cerrar el intento.
+        return { pago: await conVigencia(consultable), conciliacion: "en_espera", puede_reintentar: false };
       }
       ultimaConciliacion.set(consultable.referencia, momento);
       limpiarConciliacionesAntiguas(momento);
@@ -540,12 +702,19 @@ export function createPagosService(
         transacciones = await buscarTransacciones(intento.referencia);
       } catch (error) {
         console.error("No se pudieron buscar las transacciones en Wompi:", error);
+        // Un fallo no cuenta como consulta: se puede volver a intentar sin
+        // esperar (el límite por usuario de la ruta sigue aplicando).
+        ultimaConciliacion.delete(consultable.referencia);
         throw new AppError(502, "No se pudo consultar el pago con Wompi. Inténtalo más tarde.");
       }
 
       const elegida = elegirTransaccionParaConciliar(intento, transacciones);
       if (!elegida) {
-        return { pago: consultable, conciliacion: "sin_cambios" };
+        return {
+          pago: await conVigencia(consultable),
+          conciliacion: "sin_cambios",
+          puede_reintentar: intentoCerrado(intento, transacciones),
+        };
       }
 
       const resultado = await verificarYAplicarTransaccion(
@@ -560,13 +729,39 @@ export function createPagosService(
         );
       }
 
+      // Wompi listó más de una transacción aprobada para la referencia: las
+      // que no quedaron asociadas al intento se guardan para revisión y no
+      // conceden vigencia.
+      const final = await repository.findIntentoPorReferencia(intento.referencia);
+      const otrasAprobadas = transacciones.filter((t) =>
+        t.status === "APPROVED" &&
+        t.reference === intento.referencia &&
+        t.currency === intento.moneda &&
+        t.amountInCents === intento.montoEnCentavos &&
+        final?.estado === "APROBADO" &&
+        t.id !== final.wompiTransaccionId
+      );
+      for (const otra of otrasAprobadas) {
+        await repository.registrarTransaccionEnRevision({
+          pagoId: intento.id,
+          transaccionId: otra.id,
+          transaccionAplicadaId: final?.wompiTransaccionId ?? null,
+          motivo: "segunda_aprobacion",
+          origen: "Conciliación de Wompi",
+        });
+        console.error(
+          `[ALERTA PAGOS] Conciliación de Wompi: segunda aprobación ${otra.id} para ${intento.referencia}; se conserva ${final?.wompiTransaccionId}. Revisar posible cobro doble.`
+        );
+      }
+
       const actualizado = await buscarIntentoAutorizado(usuarioId, rol, {
         referencia: intento.referencia,
         transaccionId: null,
       });
       return {
-        pago: actualizado,
+        pago: await conVigencia(actualizado),
         conciliacion: resultado.resultado === "aplicado" ? "aplicado" : "sin_cambios",
+        puede_reintentar: intentoCerrado(final, transacciones),
       };
     },
   };
@@ -601,7 +796,29 @@ function elegirTransaccionParaConciliar(
   const finalizadas = candidatas
     .filter((t) => t.status !== "PENDING")
     .sort((a, b) => (b.finalizadaEn?.getTime() ?? 0) - (a.finalizadaEn?.getTime() ?? 0));
-  return finalizadas[0] ?? null;
+  if (finalizadas[0]) return finalizadas[0];
+  // Intento PENDIENTE sin transacción y Wompi solo tiene una PENDING (el
+  // webhook no llegó): se registra para que el intento deje de verse como un
+  // checkout sin completar.
+  if (intento.estado === "PENDIENTE" && !intento.wompiTransaccionId) {
+    return candidatas.find((t) => t.status === "PENDING") ?? null;
+  }
+  return null;
+}
+
+// true si Wompi listó para la referencia alguna transacción que aún puede
+// cobrar o ya cobró (PENDING o APPROVED), aunque su importe no coincida.
+function hayTransaccionEnCurso(referencia: string, transacciones: TransaccionWompi[]): boolean {
+  return transacciones.some((t) => t.reference === referencia && (t.status === "PENDING" || t.status === "APPROVED"));
+}
+
+// Un intento puede darse por cerrado (y ofrecer un pago nuevo) solo si la
+// consulta a Wompi que se acaba de hacer no muestra transacciones en curso y
+// el intento quedó rechazado, con error o pendiente sin ninguna transacción.
+function intentoCerrado(intento: PagoIntentoWebhook | null, transacciones: TransaccionWompi[]): boolean {
+  if (!intento || hayTransaccionEnCurso(intento.referencia, transacciones)) return false;
+  return intento.estado === "RECHAZADO" || intento.estado === "ERROR" ||
+    (intento.estado === "PENDIENTE" && !intento.wompiTransaccionId);
 }
 
 export type PagosService = ReturnType<typeof createPagosService>;

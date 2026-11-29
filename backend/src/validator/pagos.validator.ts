@@ -6,6 +6,7 @@ import type {
   ConsultaEstadoPagoInput,
   EventoWompi,
   IniciarPagoInput,
+  SimularPagoInput,
 } from "../types/pagos.types.js";
 
 // Formato de slug de sede (p. ej. "jj-poblado"). La autorización real se
@@ -96,6 +97,31 @@ export function parseConciliarPago(body: unknown): ConciliarPagoInput {
 
 export const validateConciliarPago: RequestHandler = (req, _res, next) => {
   req.body = parseConciliarPago(req.body);
+  next();
+};
+
+// Body de POST /api/pagos/simulacion/aprobar: exactamente uno de
+// { gymSlug } (pago simulado nuevo) o { referencia } (reprocesar uno simulado).
+export function parseSimularPago(body: unknown): SimularPagoInput {
+  const b = esObjeto(body) ? body : {};
+  const extras = Object.keys(b).filter((k) => k !== "gymSlug" && k !== "referencia");
+  if (extras.length) throw new AppError(400, "La solicitud tiene campos no admitidos.");
+  const referencia = leerIdentificador(b.referencia, "La referencia del pago no es válida.");
+  let gymSlug: string | null = null;
+  if (b.gymSlug !== undefined && b.gymSlug !== "") {
+    if (typeof b.gymSlug !== "string" || b.gymSlug.length > GYM_SLUG_MAX || !GYM_SLUG_REGEX.test(b.gymSlug)) {
+      throw new AppError(400, "La sede no es válida.");
+    }
+    gymSlug = b.gymSlug;
+  }
+  if (Boolean(referencia) === Boolean(gymSlug)) {
+    throw new AppError(400, "Indica la sede o la referencia del pago simulado.");
+  }
+  return { gymSlug, referencia };
+}
+
+export const validateSimularPago: RequestHandler = (req, _res, next) => {
+  req.body = parseSimularPago(req.body);
   next();
 };
 
