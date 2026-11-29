@@ -3,9 +3,15 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { createInvitacionClienteService } from "../src/service/invitacionCliente.service.js";
 
+const operacionesAdministrativas = {
+  async listarParaAdmin(): Promise<null> { return null; },
+  async revocarParaAdmin(): Promise<"sin_permiso"> { return "sin_permiso"; },
+};
+
 test("crea con hash y permite consultar varias veces sin consumir", async () => {
   const registros = new Map<string, { gymSlug: string; venceEn: Date }>();
   const service = createInvitacionClienteService({
+    ...operacionesAdministrativas,
     async crearParaAdmin({ creadoPor, gymSlug, codigoHash, venceEn }) {
       assert.equal(creadoPor, "admin");
       registros.set(codigoHash, { gymSlug, venceEn });
@@ -34,6 +40,7 @@ test("crea con hash y permite consultar varias veces sin consumir", async () => 
 test("rechaza la creación denegada y evita consultar códigos mal formados", async () => {
   let intentos = 0;
   const service = createInvitacionClienteService({
+    ...operacionesAdministrativas,
     async crearParaAdmin() {
       intentos++;
       return null;
