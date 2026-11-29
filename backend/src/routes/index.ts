@@ -16,6 +16,7 @@ import progresoRoutes from "./progreso.routes.js";
 import particularRoutes from "./particular.routes.js"; 
 import pagosRoutes from "./pagos.routes.js";
 import { gestionRouter, sedesRouter } from "./gestion.routes.js";
+import { invitacionClienteRouter } from "./invitacionCliente.routes.js";
 
 const router = Router();
 
@@ -36,5 +37,6 @@ router.use("/particular", particularRoutes);
 router.use("/pagos", pagosRoutes);
 router.use("/sedes", sedesRouter);
 router.use("/gestion", gestionRouter);
+router.use(invitacionClienteRouter);
 
 export default router;

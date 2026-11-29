@@ -42,6 +42,8 @@ model Usuario {
   respuestasResenaRetiradas  RespuestaResena[]     @relation("RespuestaResenaRetiro")
   metricasDiarias           MetricaDiaria[]
   adminSedes                AdminSede[]
+  invitacionesCreadas       InvitacionCliente[]  @relation("InvitacionClienteCreador")
+  invitacionesCanjeadas     InvitacionCliente[]  @relation("InvitacionClienteCanjeador")
   pagosIntentos             PagoIntento[]
   // Sede a la que pertenece un cliente (una sola) y vínculos que asignó.
   miembroSede               MiembroSede?         @relation("MiembroSedeUsuario")
@@ -500,6 +502,24 @@ model PagoTransaccionRevision {
 
   @@unique([pagoId, wompiTransaccionId], map: "pagos_transacciones_revision_pago_id_wompi_transaccion_id_key")
   @@map("pagos_transacciones_revision")
+}
+
+model InvitacionCliente {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  gymSlug     String    @map("gym_slug") @db.VarChar(64)
+  codigoHash  String    @unique @map("codigo_hash") @db.Char(64)
+  creadoPor   String?   @map("creado_por") @db.Uuid
+  creadoEn    DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
+  venceEn     DateTime  @map("vence_en") @db.Timestamptz(6)
+  revocadoEn  DateTime? @map("revocado_en") @db.Timestamptz(6)
+  canjeadoEn  DateTime? @map("canjeado_en") @db.Timestamptz(6)
+  canjeadoPor String?   @map("canjeado_por") @db.Uuid
+
+  creador   Usuario? @relation("InvitacionClienteCreador", fields: [creadoPor], references: [idusuario], onDelete: SetNull)
+  canjeador Usuario? @relation("InvitacionClienteCanjeador", fields: [canjeadoPor], references: [idusuario], onDelete: SetNull)
+
+  @@index([gymSlug, venceEn])
+  @@map("invitaciones_cliente")
 }
 
 // Sede a la que pertenece un cliente. Es la fuente del servidor para la
