@@ -376,7 +376,7 @@ export function createPagosService(
   }
 
   return {
-    // true si la tarjeta «Simulación de pagos» de Reportes está disponible:
+    // true si el bloque «Simulación de pago de la sede» está disponible:
     // PAGOS_SIMULACION=true, base aislada, ambiente de pruebas y super_admin.
     simulacionDisponible(rol: TipoUsuario): boolean {
       return config.simulacionHabilitada && config.ambiente === "test" && rol === "super_admin";

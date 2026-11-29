@@ -216,7 +216,7 @@ export interface SimularPagoInput {
   referencia: string | null;
 }
 
-// Sede del catálogo con su vigencia, para la tarjeta de simulación.
+// Sede del catálogo con su vigencia, para el bloque de simulación.
 export interface SedeSimulacion {
   gym_slug: string;
   nombre: string;

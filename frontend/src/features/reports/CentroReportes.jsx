@@ -9,8 +9,7 @@ import ReviewsReportTab from "@/src/features/reviews/components/ReviewsReportTab
 import { accesoReportes } from "./reportAccess.js";
 import { campoReporte, panelReporte } from "./ReportActions.jsx";
 import { HomeIcon } from "../dashboard/components/HomePanel.jsx";
-import SimulacionPagos from "./SimulacionPagos.jsx";
-import { simulacionPagosApi } from "./simulacionPagosApi.js";
+import SimulacionPagoSede from "./SimulacionPagoSede.jsx";
 
 function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   const { sedes, nombreSede, error, cargando } = useSedes();
@@ -30,9 +29,16 @@ function ReportePorSede({ perfil, desdePanel, membresias = false }) {
       </select>
     </label>
   );
+  // «Simulación de pago de la sede»: solo super_admin y solo en Membresías;
+  // usa la sede del selector y se deshabilita con el alcance consolidado.
+  const simulacion = membresias && permisos.simulacionPagos && (
+    <SimulacionPagoSede sede={sede} consolidado={permisos.consolidado && alcance === "consolidado"} />
+  );
   return (
     <ReviewsReportTab sede={sede} selectorSede={selectorSede} errorSedes={error} cargandoSedes={cargando}
-      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance} />
+      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance}>
+      {simulacion}
+    </ReviewsReportTab>
   );
 }
 
@@ -42,27 +48,9 @@ const categorias = [
   ["membresias", "Membresías", "Vínculos actuales por sede", "card"],
 ];
 
-// Solo super_admin y solo si el backend la ofrece (PAGOS_SIMULACION=true y
-// base aislada): va justo debajo de «Membresías».
-const categoriaSimulacion = ["simulacion", "Simulación de pagos", "Solo ensayo: renovar una sede sin Wompi", "card"];
-
-// Estado de la simulación para super_admin: null mientras carga o si el
-// backend no la ofrece (404/403).
-function useSimulacionPagos(activa) {
-  const [datos, setDatos] = useState(null);
-  useEffect(() => {
-    if (!activa) return undefined;
-    const controlador = new AbortController();
-    simulacionPagosApi.estado({ signal: controlador.signal }).then(setDatos).catch(() => setDatos(null));
-    return () => controlador.abort();
-  }, [activa]);
-  return datos;
-}
-
 function ReportesDisponibles({ perfil, gym, permisos }) {
   const [categoria, setCategoria] = useState(gym && permisos.resenas ? "resenas" : "personales");
-  const simulacion = useSimulacionPagos(permisos.simulacionPagos);
-  const lista = permisos.resenas ? [...categorias, ...(simulacion ? [categoriaSimulacion] : [])] : categorias.slice(0, 1);
+  const lista = permisos.resenas ? categorias : categorias.slice(0, 1);
   return <div className="reports-grid">
     <section className="reports-categories" aria-labelledby="reports-categories-title">
       <h2 id="reports-categories-title">Categoría de reporte</h2>
@@ -76,8 +64,7 @@ function ReportesDisponibles({ perfil, gym, permisos }) {
         ))}
       </div>
     </section>
-    {categoria === "simulacion" && simulacion ? <SimulacionPagos datos={simulacion} /> :
-      categoria === "personales" || categoria === "simulacion" || !permisos.resenas ? <ReportesPersonales enCentro /> :
+    {categoria === "personales" || !permisos.resenas ? <ReportesPersonales enCentro /> :
       <ReportePorSede key={categoria} perfil={perfil} desdePanel={gym} membresias={categoria === "membresias"} />}
   </div>;
 }

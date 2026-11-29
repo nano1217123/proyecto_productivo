@@ -1,8 +1,8 @@
 import { http, HttpError } from "@/src/lib/api/httpClient";
 
-// «Simulación de pagos» (solo super_admin, desarrollo o ensayo). El backend
+// «Simulación de pago de la sede» (solo super_admin, desarrollo o ensayo). El backend
 // solo la ofrece con PAGOS_SIMULACION=true y una base aislada; si no, responde
-// 404 y la tarjeta no se muestra.
+// 404 y el bloque no se muestra.
 export const simulacionPagosApi = {
   // { sedes: [{ gym_slug, nombre, suscripcion: { estado, vigente_hasta } }] }
   // o null si la simulación no está disponible.
