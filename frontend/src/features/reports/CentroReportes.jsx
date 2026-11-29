@@ -9,6 +9,7 @@ import ReviewsReportTab from "@/src/features/reviews/components/ReviewsReportTab
 import { accesoReportes } from "./reportAccess.js";
 import { campoReporte, panelReporte } from "./ReportActions.jsx";
 import { HomeIcon } from "../dashboard/components/HomePanel.jsx";
+import RegistroPagos from "./RegistroPagos.jsx";
 
 function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   const { sedes, nombreSede, error, cargando } = useSedes();
@@ -30,7 +31,10 @@ function ReportePorSede({ perfil, desdePanel, membresias = false }) {
   );
   return (
     <ReviewsReportTab sede={sede} selectorSede={selectorSede} errorSedes={error} cargandoSedes={cargando}
-      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance} />
+      esSuperAdmin={permisos.consolidado} membresias={membresias} alcance={alcance} setAlcance={setAlcance}>
+      {/* Registro de pagos y vigencias: solo super_admin, solo lectura. */}
+      {membresias && permisos.consolidado && <RegistroPagos />}
+    </ReviewsReportTab>
   );
 }
 
