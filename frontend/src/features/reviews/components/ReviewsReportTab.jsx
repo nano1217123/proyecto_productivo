@@ -5,7 +5,7 @@ import { crearDescargaResenas, obtenerReporteMembresias } from "../api/reviewsRe
 import { BotonesDescarga, EstadoDescarga, FechasReporte, campoReporte, filtrosReporte, panelReporte } from "../../reports/ReportActions.jsx";
 import { HomeIcon } from "../../dashboard/components/HomePanel.jsx";
 
-export default function ReviewsReportTab({ sede, selectorSede, cargandoSedes, errorSedes, esSuperAdmin, alcance = "sede", setAlcance, membresias = false }) {
+export default function ReviewsReportTab({ sede, selectorSede, cargandoSedes, errorSedes, esSuperAdmin, alcance = "sede", setAlcance, membresias = false, children }) {
   const id = useId();
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
@@ -60,6 +60,7 @@ export default function ReviewsReportTab({ sede, selectorSede, cargandoSedes, er
         <BotonesDescarga disabled={!habilitado} cargando={cargando} />
       </form>
       <div className="mt-3"><EstadoDescarga resultado={resultado} /></div>
+      {children}
     </section>
   );
 }

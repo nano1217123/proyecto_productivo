@@ -23,8 +23,8 @@ export function createPagosController(service: PagosService = pagosService) {
     }) satisfies RequestHandler,
 
     // GET /api/pagos/simulacion  (solo super_admin, desarrollo o ensayo)
-    // Sedes del catálogo con su vigencia, para la tarjeta «Simulación de
-    // pagos» de Reportes. 404 si la simulación está deshabilitada.
+    // Sedes del catálogo con su vigencia, para el bloque «Simulación de
+    // pago de la sede» de Reportes → Membresías. 404 si la simulación está deshabilitada.
     estadoSimulacion: asyncHandler(async (req, res) => {
       if (!req.userRole) throw new AppError(403, "No se pudo verificar tu rol.");
       const resultado = await service.estadoSimulacion(req.userRole);

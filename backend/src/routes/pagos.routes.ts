@@ -108,7 +108,7 @@ export function createPagosRouter({
   // El resto de rutas requieren sesión.
   router.use(auth);
 
-  // «Simulación de pagos» (tarjeta de Reportes): solo super_admin, y solo con
+  // «Simulación de pago de la sede» (Reportes → Membresías): solo super_admin, y solo con
   // PAGOS_SIMULACION=true, base aislada y Sandbox (el servicio responde 404
   // si está deshabilitada). admin, usuario_particular y cliente reciben 403.
   router.get("/simulacion", roles("super_admin"), controller.estadoSimulacion);

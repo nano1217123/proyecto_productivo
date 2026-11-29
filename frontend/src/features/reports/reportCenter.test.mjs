@@ -100,3 +100,59 @@ test("las fechas son opcionales, tienen etiquetas y acotan el rango en ambos sen
   assert.match(vista, /Fechas opcionales/);
   assert.doesNotMatch(vista, / required/);
 });
+
+const bloque = await import("./SimulacionPagoSede.jsx");
+const SimulacionPagoSede = bloque.default.default ?? bloque.default;
+const pestana = await import("../reviews/components/ReviewsReportTab.jsx");
+const ReviewsReportTab = pestana.default.default ?? pestana.default;
+const datosSimulacion = { sedes: [
+  { gym_slug: "laureles", nombre: "Power Laureles", suscripcion: { estado: "activa", vigente_hasta: "2026-12-15T17:00:00.000Z" } },
+  { gym_slug: "poblado", nombre: "El Poblado", suscripcion: { estado: "sin_suscripcion", vigente_hasta: null } },
+] };
+const renderBloque = props => renderToStaticMarkup(React.createElement(SimulacionPagoSede, { datosIniciales: datosSimulacion, ...props }));
+
+test("la simulación ya no es una categoría independiente del Centro", () => {
+  perfil = { tipo_usuario: "super_admin" };
+  for (const gym of [undefined, "ajena"]) {
+    const vista = renderToStaticMarkup(React.createElement(CentroReportes, { gym }));
+    assert.match(vista, /aria-label="Membresías"/);
+    assert.doesNotMatch(vista, /Simulación de pagos|aria-label="Simulación/);
+  }
+});
+
+test("el bloque muestra la sede del reporte con su estado, su vencimiento y la acción", () => {
+  const vista = renderBloque({ sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false });
+  assert.match(vista, /<h3[^>]*>Simulación de pago de la sede<\/h3>/);
+  assert.match(vista, /<dt>Sede<\/dt><dd>Power Laureles<\/dd>/);
+  assert.match(vista, /<dt>Estado<\/dt><dd><span[^>]*>Activa<\/span>/);
+  assert.match(vista, /<dt>Vencimiento actual<\/dt><dd>Vence el 15 de diciembre de 2026/);
+  assert.match(vista, /<button type="button"[^>]*>Simular pago aprobado<\/button>/);
+  assert.doesNotMatch(vista, /<button[^>]* disabled=""/);
+  assert.doesNotMatch(vista, /El Poblado|Pago simulado/);
+  assert.match(renderBloque({ sede: { id: "poblado" }, consolidado: false }), /Sin pagos aprobados/);
+});
+
+test("con todas las sedes o una sede desconocida no permite simular", () => {
+  const consolidado = renderBloque({ sede: { id: "laureles" }, consolidado: true });
+  assert.match(consolidado, /Elige «Gimnasio específico» y una sede para simular su pago/);
+  assert.match(consolidado, /<button[^>]* disabled=""[^>]*>Simular pago aprobado/);
+  assert.doesNotMatch(consolidado, /Power Laureles/);
+  assert.match(renderBloque({ sede: { id: "otra" }, consolidado: false }), /no admite pagos simulados[\s\S]* disabled=""/);
+  assert.match(renderBloque({ sede: undefined, consolidado: false }), /Elige una sede[\s\S]* disabled=""/);
+});
+
+test("sin respuesta del backend (simulación deshabilitada o cargando) el bloque no aparece", () => {
+  assert.equal(renderToStaticMarkup(React.createElement(SimulacionPagoSede, { sede: { id: "laureles" }, consolidado: false })), "");
+});
+
+test("en Membresías el bloque queda debajo de las descargas, dentro del mismo panel", () => {
+  const vista = renderToStaticMarkup(React.createElement(ReviewsReportTab, {
+    sede: { id: "laureles", nombre: "Power Laureles" }, esSuperAdmin: true, membresias: true, setAlcance() {},
+  }, React.createElement(SimulacionPagoSede, {
+    datosIniciales: datosSimulacion, sede: { id: "laureles" }, consolidado: false,
+  })));
+  const pdf = vista.indexOf("Descargar PDF");
+  assert.ok(pdf > 0 && vista.indexOf("Simulación de pago de la sede") > pdf);
+  assert.equal((vista.match(/<\/section>/g) ?? []).length, 2);
+  assert.ok(vista.lastIndexOf("</section>") === vista.length - "</section>".length);
+});
