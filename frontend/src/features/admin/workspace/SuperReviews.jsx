@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import MisResenas from "@/src/features/reviews/components/MisResenas";
 import reviewsApi from "@/src/features/reviews/api/reviewsApi";
 import ColaModeracion from "@/src/features/reviews/components/ColaModeracion";
 import VotoUtil from "@/src/features/reviews/components/VotoUtil";
@@ -87,6 +88,28 @@ export default function SuperReviews({ catalog }) {
               </section>}
           </>}
       </div>}
+    </div>
+  </main>;
+}
+
+
+export function SuperOwnReviews({ catalog }) {
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  return <main>
+    <PageHeading title="Reseñas de mi cuenta" description="Consulta las reseñas publicadas con tu cuenta." />
+    <div className="gym-card">
+      <MisResenas nombreSede={catalog.nombreSede} ocupado={busy}
+        iniciarGestion={() => {
+          if (lock.current) return false;
+          lock.current = true;
+          setBusy(true);
+          return true;
+        }}
+        finalizarGestion={() => {
+          lock.current = false;
+          setBusy(false);
+        }} />
     </div>
   </main>;
 }

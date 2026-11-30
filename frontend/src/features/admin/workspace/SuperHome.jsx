@@ -54,6 +54,10 @@ export function SuperProfile({ profile, person }) {
       <div className="gym-inline"><span className="gym-avatar" aria-hidden="true">{initials(person)}</span>
         <div><h2>{person}</h2>{profile.correo && <p className="gym-muted">{profile.correo}</p>}</div></div>
       <div className="gym-inline"><span className="gym-pill">Superadministrador</span><span className="gym-pill">Alcance global</span></div>
+      <div className="gym-inline">
+        <Link href="/dashboard/resenas?vista=propias" className="gym-button">Mis reseñas</Link>
+        <Link href="/dashboard/reportes?categoria=personales" className="gym-button">Mis reportes</Link>
+      </div>
     </section>
   </main>;
 }

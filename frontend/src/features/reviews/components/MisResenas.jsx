@@ -58,7 +58,7 @@ export default function MisResenas({ nombreSede, version, alCambiar, ocupado, in
       setBorrador(null);
       // La nueva lectura invalida las anteriores y recoge cambios de otras solicitudes.
       void cargar();
-      void alCambiar();
+      void alCambiar?.();
     } catch (err) {
       if (actual === contexto.current) {
         setErrorAccion(err?.message || "No se pudo completar la operación.");

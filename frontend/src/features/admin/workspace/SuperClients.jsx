@@ -70,6 +70,7 @@ export default function SuperClients({ catalog, initialSite }) {
         data.data && <>
           <section className="gym-stack-sm" aria-label="Resumen de clientes">
             <h2>{scopedName}</h2>
+            {!selected && <p className="gym-muted">El total global incluye a los clientes sin sede registrada.</p>}
             <div className="super-metrics">
               <div className="gym-card gym-metric"><span>Clientes en este alcance</span><strong>{data.data.length}</strong></div>
               {selected !== "sin-sede" && <div className="gym-card gym-metric"><span>Con sede</span><strong>{linked}</strong></div>}
