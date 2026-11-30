@@ -80,19 +80,21 @@ export function UltimoPago({ ultimo, consulta, bloqueado, onConsultar, nombre })
 // Tarjeta de una opción de pago (sede del admin o cuenta del particular):
 // importe, estado de la suscripción, aviso de prueba, «Pagar»/«Renovar» y,
 // en sedes con intentos, «Consultar último pago».
-export default function TarjetaSedePago({ opcion, Titulo = "h2", bloqueado, consulta, onElegir, onConsultar, botonRef }) {
+export default function TarjetaSedePago({ opcion, Titulo = "h2", bloqueado, consulta, onElegir, onConsultar, botonRef, scoped = false }) {
   const sede = opcion.gym_slug ? nombreSede(opcion.gym_slug) : null;
   const idAviso = `aviso-prueba-${opcion.gym_slug ?? "personal"}`;
   const prueba = opcion.ambiente === "test";
   return (
-    <article className={`${cardClass} flex flex-col gap-4`}>
+    <article className={scoped ? "gym-card gym-card-accent gym-stack-sm" : `${cardClass} flex flex-col gap-4`}>
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="m-0 mb-1.5 text-[11px] font-extrabold tracking-[1.8px] uppercase text-[#b56cff]">
             {nombrePlan(opcion.plan)}
           </p>
           <Titulo className="m-0 text-xl">{sede ?? "Tu cuenta"}</Titulo>
-          {opcion.disponible ? (
+          {scoped ? (
+            <p className="gym-plan-price">{formatearUsd(opcion.precio_usd_centavos)} <small>/ {nombrePeriodo(opcion.periodo)}</small></p>
+          ) : opcion.disponible ? (
             <p className="m-0 mt-2 text-2xl font-extrabold">
               {formatearCop(opcion.monto_en_centavos)}{" "}
               <span className="text-sm font-bold text-[#a9afa7]">{opcion.moneda} / {nombrePeriodo(opcion.periodo)}</span>
@@ -102,7 +104,8 @@ export default function TarjetaSedePago({ opcion, Titulo = "h2", bloqueado, cons
           )}
           <p className="m-0 mt-1 text-xs text-[#a9afa7]">
             {opcion.disponible
-              ? `${formatearUsd(opcion.precio_usd_centavos)} · tasa de prueba 1 USD = ${formatearTasa(opcion.tasa_usd_cop)} COP`
+              ? scoped ? `Valor en Wompi · ${formatearCop(opcion.monto_en_centavos)} ${opcion.moneda}`
+              : `${formatearUsd(opcion.precio_usd_centavos)} · tasa de prueba 1 USD = ${formatearTasa(opcion.tasa_usd_cop)} COP`
               : opcion.motivo_no_disponible || "Pago no disponible en este momento."}
           </p>
           {opcion.suscripcion && <EstadoSede suscripcion={opcion.suscripcion} />}
@@ -112,7 +115,7 @@ export default function TarjetaSedePago({ opcion, Titulo = "h2", bloqueado, cons
           <button
             type="button"
             ref={botonRef}
-            className={primaryButton}
+            className={scoped ? "gym-button gym-primary" : primaryButton}
             disabled={!opcion.disponible || bloqueado}
             onClick={() => onElegir(opcion)}
             aria-describedby={prueba ? idAviso : undefined}
@@ -124,6 +127,10 @@ export default function TarjetaSedePago({ opcion, Titulo = "h2", bloqueado, cons
           </button>
         </div>
       </div>
+      {scoped && <div className="gym-stack-sm">
+        <p>Suscripción de la sede a J&J Gym para administrar clientes, reseñas y reportes desde la plataforma.</p>
+        <p>Proveedor de pago · Wompi</p>
+      </div>}
       {opcion.ultimo_pago && (
         <UltimoPago ultimo={opcion.ultimo_pago} consulta={consulta} bloqueado={bloqueado} onConsultar={() => onConsultar(opcion)} nombre={sede} />
       )}
