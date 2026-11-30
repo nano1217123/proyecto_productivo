@@ -34,7 +34,7 @@ export default function SuperReviews({ catalog }) {
         <button type="button" className="gym-button" aria-pressed={!showModeration} onClick={() => setShowModeration(false)}>Todas las reseñas</button>
         <button type="button" className="gym-button" aria-pressed={showModeration} onClick={() => setShowModeration(true)}>Moderación</button>
       </nav>}
-      <div hidden={!showModeration && moderation !== null}>
+      <div hidden={!showModeration && moderation === true}>
         <ColaModeracion global workspace showContent={showModeration} nombreSede={catalog.nombreSede}
           onAvailability={setModeration} actualizarResenas={list.reload} />
       </div>

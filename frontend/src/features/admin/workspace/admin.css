@@ -247,3 +247,12 @@
 .super-report-summary dd { font-weight: 700; margin: 0; }
 .super-shell .gym-button[aria-pressed="true"] { background: var(--green-soft); color: var(--lime); }
 .super-shell .gym-filters > label { flex: 1 1 160px; }
+.gym-account-search-field { display: flex; flex-wrap: wrap; gap: 8px; }
+.gym-account-search-field input { flex: 1 1 160px; }
+.gym-account-preview { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px 14px; background: var(--gym-field); }
+.gym-account-preview dt { color: var(--muted); }
+.gym-account-preview dd { margin: 0; }
+.gym-account-identity { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-bottom: 5px; }
+.super-shell .gym-dialog .gym-account-search button { border: 1px solid var(--green); }
+.super-shell .gym-dialog .gym-account-search button:hover:not(:disabled) { background: var(--lime); }
+.super-shell .gym-content main > .gym-stack { scroll-margin-top: 16px; }

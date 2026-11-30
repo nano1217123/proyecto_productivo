@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { initials } from "../workspace/AdminUI";
 import { sedesApi } from "@/src/features/sedes/api/sedesApi";
 
 const ROLES = {
@@ -22,11 +23,12 @@ export const alertaExito =
   "mb-4 p-[10px_12px] border border-[rgba(181,108,255,0.32)] rounded-lg bg-[#321d47] text-[#d7adff] text-[13px]";
 
 // Busca una cuenta por correo exacto y la muestra para confirmarla.
-export default function BuscarCuenta({ correoInicial = "", onResultado, deshabilitado, safeErrors }) {
+export default function BuscarCuenta({ correoInicial = "", onResultado, deshabilitado, safeErrors, workspace }) {
   const [correo, setCorreo] = useState(correoInicial);
   const [buscando, setBuscando] = useState(false);
   const [error, setError] = useState("");
 
+  const id = useId();
   const lock = useRef(false);
 
   async function buscar(e) {
@@ -49,37 +51,40 @@ export default function BuscarCuenta({ correoInicial = "", onResultado, deshabil
   }
 
   return (
-    <form onSubmit={buscar} className="mb-4">
-      <label htmlFor="buscar-correo" className="block mb-2 text-[13px] font-semibold text-[#c0c7bd]">
+    <form onSubmit={buscar} className={workspace ? "gym-stack-sm gym-account-search" : "mb-4"}>
+      <label htmlFor={id} className="block mb-2 text-[13px] font-semibold text-[#c0c7bd]">
         Correo de la cuenta registrada
       </label>
-      <div className="flex gap-2.5">
+      <div className={workspace ? "gym-account-search-field" : "flex gap-2.5"}>
         <input
-          id="buscar-correo"
+          id={id}
           type="email"
-          className={inputClass}
+          className={workspace ? undefined : inputClass}
           value={correo}
           onChange={(e) => { setCorreo(e.target.value); if (safeErrors) { onResultado(null); setError(""); } }}
           placeholder="persona@correo.com"
           required
           disabled={deshabilitado || buscando}
-          aria-describedby={error ? "buscar-correo-error" : undefined}
+          aria-describedby={error ? id + "-error" : undefined}
         />
-        <button type="submit" className={botonPrimario} disabled={buscando || deshabilitado}>
+        <button type="submit" className={workspace ? "gym-button gym-primary" : botonPrimario} aria-busy={buscando} disabled={buscando || deshabilitado}>
           {buscando ? "Buscando..." : "Buscar"}
         </button>
       </div>
-      {error && <p id="buscar-correo-error" role="alert" className="mt-3 text-[13px] text-[#ff7979]">{error}</p>}
+      {error && <p id={id + "-error"} role="alert" className={workspace ? "gym-error" : "mt-3 text-[13px] text-[#ff7979]"}>{error}</p>}
     </form>
   );
 }
 
 // Datos que permiten confirmar que es la cuenta correcta.
-export function VistaCuenta({ cuenta, nombreSede, ocultarSedes = false }) {
+export function VistaCuenta({ cuenta, nombreSede, ocultarSedes = false, workspace, final = false }) {
+  const name = [cuenta.nombres, cuenta.apellidos].filter(Boolean).join(" ") || cuenta.correo;
   return (
-    <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 p-4 rounded-[10px] border border-[#41433f] bg-[#151714] text-sm">
-      <dt className="text-[#a9afa7]">Nombre</dt>
-      <dd className="m-0 font-bold">{cuenta.nombres} {cuenta.apellidos}</dd>
+    <dl className={workspace ? "gym-card gym-account-preview" : "mb-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 p-4 rounded-[10px] border border-[#41433f] bg-[#151714] text-sm"}>
+      <dt className={workspace ? "gym-visually-hidden" : "text-[#a9afa7]"}>Nombre</dt>
+      <dd className={workspace ? "gym-account-identity" : "m-0 font-bold"}>
+        {workspace && <span className="gym-avatar" aria-hidden="true">{initials(name)}</span>}<strong>{name}</strong>
+      </dd>
       <dt className="text-[#a9afa7]">Correo</dt>
       <dd className="m-0 break-all">{cuenta.correo}</dd>
       <dt className="text-[#a9afa7]">Acceso</dt>
@@ -88,7 +93,7 @@ export function VistaCuenta({ cuenta, nombreSede, ocultarSedes = false }) {
       <dd className={`m-0 ${cuenta.email_verified ? "" : "text-[#ff9898]"}`}>
         {cuenta.email_verified ? "Sí" : "No (debe verificar su correo)"}
       </dd>
-      <dt className="text-[#a9afa7]">Rol actual</dt>
+      <dt className="text-[#a9afa7]">{final ? "Rol confirmado" : "Rol actual"}</dt>
       <dd className="m-0">{ROLES[cuenta.tipo_usuario] ?? cuenta.tipo_usuario}</dd>
       {!ocultarSedes && cuenta.sede && (
         <>
@@ -96,7 +101,7 @@ export function VistaCuenta({ cuenta, nombreSede, ocultarSedes = false }) {
           <dd className="m-0">{nombreSede(cuenta.sede)}</dd>
         </>
       )}
-      {!ocultarSedes && cuenta.sedes_administradas.length > 0 && (
+      {!ocultarSedes && cuenta.sedes_administradas?.length > 0 && (
         <>
           <dt className="text-[#a9afa7]">Administra</dt>
           <dd className="m-0">{cuenta.sedes_administradas.map(nombreSede).join(", ")}</dd>

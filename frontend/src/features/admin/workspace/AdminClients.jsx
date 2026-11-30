@@ -34,8 +34,8 @@ export function LinkClient({ slug: initialSlug, name, catalog, done, close }) {
   return <Dialog title="Vincular cliente" close={close} busy={action.busy}>
     <div className="gym-stack-sm">
       {!catalog && <p className="gym-card gym-card-accent"><small>Sede de destino</small><br /><strong>{destination}</strong></p>}
-      <BuscarCuenta safeErrors onResultado={result => { setAccount(result); action.clear(); }} deshabilitado={action.busy} />
-      {account && <VistaCuenta cuenta={account} ocultarSedes={!catalog} nombreSede={catalog?.nombreSede} />}
+      <BuscarCuenta safeErrors workspace={!!catalog} onResultado={result => { setAccount(result); action.clear(); }} deshabilitado={action.busy} />
+      {account && <VistaCuenta workspace={!!catalog} cuenta={account} ocultarSedes={!catalog} nombreSede={catalog?.nombreSede} />}
       {catalog && <>
         <label className="gym-field">Sede de destino<select value={slug} disabled={action.busy} onChange={event => {
           setSlug(event.target.value);

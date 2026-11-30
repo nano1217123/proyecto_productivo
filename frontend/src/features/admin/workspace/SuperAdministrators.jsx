@@ -72,13 +72,13 @@ function Assignment({ catalog }) {
         {result ? <>
           <h2 tabIndex={-1} ref={title}>Asignación completada</h2>
           <p role="status" className="gym-success">{result.message}</p>
-          <VistaCuenta cuenta={{ ...account, tipo_usuario: "admin", sede: null, sedes_administradas: result.sedes }} nombreSede={catalog.nombreSede} />
+          <VistaCuenta workspace final cuenta={{ ...account, tipo_usuario: "admin", sede: null, sedes_administradas: result.sedes }} nombreSede={catalog.nombreSede} />
           <div className="gym-actions"><Link className="gym-button gym-primary" href={url}>Finalizar</Link></div>
         </> : <>
           {step === 0 && <>
             <h2 tabIndex={-1} ref={title}>Buscar una cuenta existente</h2>
-            <BuscarCuenta safeErrors onResultado={found} />
-            {account && <VistaCuenta cuenta={account} nombreSede={catalog.nombreSede} />}
+            <BuscarCuenta safeErrors workspace onResultado={found} />
+            {account && <VistaCuenta workspace cuenta={account} nombreSede={catalog.nombreSede} />}
             {blocked && <p role="status" className="gym-error">{blocked}</p>}
           </>}
           {step === 1 && <>
@@ -101,7 +101,7 @@ function Assignment({ catalog }) {
           </>}
           {step === 2 && <>
             <h2 tabIndex={-1} ref={title}>Resumen de la asignación</h2>
-            <VistaCuenta cuenta={account} nombreSede={catalog.nombreSede} />
+            <VistaCuenta workspace cuenta={account} nombreSede={catalog.nombreSede} />
             <p><strong>Rol resultante</strong> · Administrador de sede</p>
             <ul className="gym-list">{[[retained, "Se mantiene", "retained"], [added, "Se añadirá", "added"], [removed, "Se retirará", "removed"]]
               .flatMap(([sites, label, tone]) => sites.map(site => <li key={site} className="gym-list-row">
