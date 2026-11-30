@@ -20,10 +20,20 @@ process.env.CLOUDINARY_CLOUD_NAME = "test";
 process.env.CLOUDINARY_API_KEY = "test";
 process.env.CLOUDINARY_API_SECRET = "test";
 
-// Ninguna operación de este flujo debe llegar a Cloudinary.
+// Ninguna operación de este flujo debe llegar al Cloudinary real. La subida usa
+// un doble que guarda lo recibido y devuelve una URL ficticia; el resto falla.
 const llamadasCloudinary: string[] = [];
+const subidas: { opciones: unknown; bytes: Buffer }[] = [];
+const URL_SUBIDA = "https://res.cloudinary.com/test/image/upload/v3/jjgym/subida-doble.png";
+(cloudinary.uploader as unknown as Record<string, unknown>).upload_stream =
+  (opciones: unknown, callback: (error: unknown, result?: { secure_url: string }) => void) => ({
+    end(bytes: Buffer) {
+      subidas.push({ opciones, bytes: Buffer.from(bytes) });
+      callback(undefined, { secure_url: URL_SUBIDA });
+    },
+  });
 for (const [objeto, metodos] of [
-  [cloudinary.uploader, ["destroy", "upload", "upload_stream", "rename"]],
+  [cloudinary.uploader, ["destroy", "upload", "rename"]],
   [cloudinary.api, ["delete_resources", "delete_resources_by_prefix", "delete_all_resources", "delete_resources_by_tag"]],
 ] as const) {
   for (const metodo of metodos) {
@@ -73,7 +83,7 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const base = `http://127.0.0.1:${address.port}/api`;
 
-async function api(method: string, path: string, body?: unknown, rol: Rol | null = "admin") {
+async function api(method: string, path: string, body?: unknown, rol: Rol | null = "super_admin") {
   const user = rol ? cuentas[rol] : null;
   const response = await fetch(base + path, {
     method,
@@ -86,13 +96,30 @@ async function api(method: string, path: string, body?: unknown, rol: Rol | null
   assert.match(response.headers.get("content-type") ?? "", /application\/json/, `${method} ${path} responde JSON`);
   return { status: response.status, body: await response.json() };
 }
-async function esperar(method: string, path: string, status: number, body?: unknown, rol: Rol | null = "admin") {
+async function esperar(method: string, path: string, status: number, body?: unknown, rol: Rol | null = "super_admin") {
   const r = await api(method, path, body, rol);
   assert.equal(r.status, status, `${method} ${path} (${rol}): ${JSON.stringify(r.body)}`);
   return r.body;
 }
-const quitar = (id: bigint | string, imagenActual: unknown, rol: Rol | null = "admin") =>
+const quitar = (id: bigint | string, imagenActual: unknown, rol: Rol | null = "super_admin") =>
   api("DELETE", `/ejercicios/${id}/imagen`, imagenActual === undefined ? {} : { imagenActual }, rol);
+// Sube un PNG mínimo como multipart, igual que el panel.
+const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" +
+  "1f15c4890000000d49444154789c6360000002000154a24f5b0000000049454e44ae426082", "hex");
+async function subir(rol: Rol | null) {
+  const user = rol ? cuentas[rol] : null;
+  const form = new FormData();
+  form.append("imagen", new Blob([PNG], { type: "image/png" }), "prueba.png");
+  const response = await fetch(base + "/imagenes/subir", {
+    method: "POST",
+    headers: user ? { Cookie: `access_token=${signAccessToken({ sub: user, email: `${user}@example.test` })}` } : {},
+    body: form,
+  });
+  return { status: response.status, body: await response.json() };
+}
+const catalogoPrueba = () => prisma.ejercicio.findMany({
+  where: { slug: { startsWith: prefijo } }, orderBy: { id: "asc" }, select: { id: true, imagenUrl: true },
+});
 const imagenDe = async (id: bigint) => (await prisma.ejercicio.findUniqueOrThrow({ where: { id } })).imagenUrl;
 
 after(async () => {
@@ -105,7 +132,7 @@ after(async () => {
   }
 });
 
-test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compartidas e historial", async () => {
+test("imágenes del catálogo: solo super_admin sube, asigna y quita; permisos, concurrencia, imágenes compartidas e historial", async () => {
   await prisma.usuario.createMany({ data: (Object.entries(cuentas) as [Rol, string][]).map(([tipoUsuario, idusuario]) => ({
     idusuario, tipoUsuario, nombres: "Prueba", apellidos: tipoUsuario, correo: `${idusuario}@example.test`,
   })) });
@@ -129,12 +156,33 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   const historialAntes = (await prisma.entrenamiento.findUniqueOrThrow({ where: { id: sesionId } })).catalogoHistorico;
   assert.equal((historialAntes as Record<string, { imagen: string }>)[String(banca.id)].imagen, COMPARTIDA);
 
-  // Permisos: los mismos que para asignar.
+  // Permisos: el catálogo es global, así que solo super_admin sube, asigna o
+  // quita imágenes. El admin de una sede tampoco puede (afectaría a todas).
   assert.equal((await quitar(banca.id, COMPARTIDA, null)).status, 401);
-  for (const rol of ["cliente", "usuario_particular", "admin_gimnasio"] as const) {
-    assert.equal((await quitar(banca.id, COMPARTIDA, rol)).status, 403, rol);
+  assert.equal((await api("PATCH", `/ejercicios/${banca.id}/imagen`, { imagenUrl: REEMPLAZO }, null)).status, 401);
+  const catalogoAntes = await catalogoPrueba();
+  assert.equal((await subir(null)).status, 401);
+  for (const rol of ["admin", "cliente", "usuario_particular", "admin_gimnasio"] as const) {
+    assert.equal((await quitar(banca.id, COMPARTIDA, rol)).status, 403, `quitar como ${rol}`);
+    for (const e of [banca, sinImagen]) {
+      assert.equal((await api("PATCH", `/ejercicios/${e.id}/imagen`, { imagenUrl: REEMPLAZO }, rol)).status, 403, `asignar como ${rol}`);
+    }
+    assert.equal((await subir(rol)).status, 403, `subir un archivo real como ${rol}`);
   }
-  assert.equal(await imagenDe(banca.id), COMPARTIDA, "un rechazo no cambia nada");
+  assert.deepEqual(subidas, [], "una solicitud rechazada no sube archivos");
+  assert.deepEqual(await catalogoPrueba(), catalogoAntes, "un rechazo no modifica el catálogo");
+
+  // super_admin sube (al doble de Cloudinary), asigna y quita una imagen.
+  const subida = await subir("super_admin");
+  assert.deepEqual([subida.status, subida.body.url], [200, URL_SUBIDA]);
+  assert.equal(subidas.length, 1);
+  assert.deepEqual(subidas[0].opciones, { folder: "jjgym", resource_type: "image" });
+  assert.ok(subidas[0].bytes.equals(PNG), "llega el archivo enviado");
+  await esperar("PATCH", `/ejercicios/${sinImagen.id}/imagen`, 200, { imagenUrl: URL_SUBIDA });
+  assert.equal(await imagenDe(sinImagen.id), URL_SUBIDA);
+  const quitadaSuper = await quitar(sinImagen.id, URL_SUBIDA);
+  assert.deepEqual([quitadaSuper.status, quitadaSuper.body.imagenUrl], [200, null]);
+  assert.deepEqual(await catalogoPrueba(), catalogoAntes, "el catálogo queda como estaba");
 
   // Validación de la petición y existencia del ejercicio.
   for (const id of ["abc", "0", "1.5", "-3", "1e3", "9".repeat(19)]) {
@@ -171,8 +219,8 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   assert.equal(repetida.body.imagenUrl, null);
   assert.match(repetida.body.message, /ya quitó/);
 
-  // Otro administrador reemplaza la imagen mientras se confirma.
-  await esperar("PATCH", `/ejercicios/${remo.id}/imagen`, 200, { imagenUrl: REEMPLAZO }, "admin");
+  // La imagen se reemplaza (desde otra pestaña o sesión) mientras se confirma.
+  await esperar("PATCH", `/ejercicios/${remo.id}/imagen`, 200, { imagenUrl: REEMPLAZO }, "super_admin");
   const conflicto = await quitar(remo.id, ORIGINAL, "super_admin");
   assert.equal(conflicto.status, 409);
   assert.equal(conflicto.body.imagenUrl, REEMPLAZO, "la respuesta trae la imagen vigente");
@@ -181,9 +229,10 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   assert.equal((await quitar(remo.id, REEMPLAZO, "super_admin")).status, 200, "super_admin puede quitarla");
 
   // Dos confirmaciones simultáneas: solo una quita la imagen.
-  const simultaneas = await Promise.all([quitar(aperturas.id, ROTA, "admin"), quitar(aperturas.id, ROTA, "super_admin")]);
+  const simultaneas = await Promise.all([quitar(aperturas.id, ROTA, "super_admin"), quitar(aperturas.id, ROTA, "super_admin")]);
   assert.deepEqual(simultaneas.map((r) => r.status).sort(), [200, 409]);
   assert.equal(await imagenDe(aperturas.id), null);
 
   assert.deepEqual(llamadasCloudinary, [], "el archivo remoto se conserva");
+  assert.equal(subidas.length, 1, "solo la subida del super_admin llegó al doble");
 });

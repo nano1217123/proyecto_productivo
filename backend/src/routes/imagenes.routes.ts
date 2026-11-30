@@ -16,11 +16,13 @@ const upload = multer({
 const router = Router();
 
 // POST /api/imagenes/subir
-// Solo los administradores y super_admins pueden subir fotos.
+// Solo super_admin: las imágenes del catálogo de ejercicios son globales (las
+// ven todas las sedes y los usuarios particulares). El admin de una sede no
+// las modifica.
 router.post(
   "/subir",
   requireAuth,
-  requireRole("admin", "super_admin"),
+  requireRole("super_admin"),
   upload.single("imagen"), // "imagen" es el nombre del campo en el FormData
   uploadImage
 );

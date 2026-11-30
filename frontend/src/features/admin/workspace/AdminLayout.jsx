@@ -70,7 +70,6 @@ function renderWorkspace(context, children) {
     return context.slug ? <AdminSite key={context.slug} {...context} /> :
       <main><PageHeading title="Mi sede" description="Consulta la información de tu gimnasio." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }
-  if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages />;
   if ((context.path === "/dashboard" && context.section === "suscripcion") || context.path === "/dashboard/pagos") {
     return <main><PageHeading title="Suscripción y pagos" site={context.name}
       description="Gestiona la suscripción de la sede a J&J Gym. Los clientes abonan su membresía directamente al gimnasio." />
