@@ -236,3 +236,14 @@
   .super-client-table td { padding-inline: 0; }
   .super-client-table td + td { margin-inline-end: 6px; }
 }
+.super-report-fieldset { min-width: 0; margin: 0; }
+.super-report-fieldset:not(.gym-card) { border: 0; padding: 0; }
+.super-report-fieldset legend { font-weight: 700; padding: 0; margin-bottom: 10px; }
+.super-report-fieldset.gym-card legend { padding-inline: 8px; }
+.super-report-fieldset input[type="radio"] { width: 17px; height: 17px; }
+.super-report-fieldset .gym-field > :is(input, select) { width: 100%; }
+.super-report-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 16px; margin: 0; }
+.super-report-summary dt { color: var(--muted); }
+.super-report-summary dd { font-weight: 700; margin: 0; }
+.super-shell .gym-button[aria-pressed="true"] { background: var(--green-soft); color: var(--lime); }
+.super-shell .gym-filters > label { flex: 1 1 160px; }
