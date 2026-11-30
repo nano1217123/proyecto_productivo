@@ -11,6 +11,7 @@ import imagenesRoutes from "./imagenes.routes.js";
 import resenasRoutes from "./resenas.routes.js";
 import reportesPersonalesRoutes from "./reportesPersonales.routes.js";
 import reportesMembresiasRoutes from "./reportesMembresias.routes.js";
+import reportesPagosRoutes from "./reportesPagos.routes.js";
 
 import progresoRoutes from "./progreso.routes.js";
 import particularRoutes from "./particular.routes.js"; 
@@ -31,6 +32,7 @@ router.use("/imagenes", imagenesRoutes);
 router.use("/resenas", resenasRoutes);
 router.use("/reportes/personales", reportesPersonalesRoutes);
 router.use("/reportes/membresias", reportesMembresiasRoutes);
+router.use("/reportes/pagos", reportesPagosRoutes);
 
 router.use("/progreso", progresoRoutes);
 router.use("/particular", particularRoutes);
