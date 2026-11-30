@@ -35,6 +35,11 @@ function hostAislado(url: string | undefined, endpointsEnsayo: readonly string[]
   return { host, aislado: ensayo };
 }
 
+// true si todas las URLs apuntan a una base aislada (local o ensayo autorizado).
+export function esBaseAislada(urlsBase: readonly (string | undefined)[], endpointsEnsayo: readonly string[]): boolean {
+  return urlsBase.every((url) => hostAislado(url, endpointsEnsayo).aislado);
+}
+
 export function decidirSimulacionPagos(
   valor: string | undefined,
   nodeEnv: string,

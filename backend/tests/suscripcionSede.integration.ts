@@ -95,12 +95,12 @@ const SEDE_B = "fit-belen";
 const MONTO_SEDE = 150_00 * 4000; // 150 USD × 4000 = 60.000.000 centavos = $600.000 COP
 const MONTO_PARTICULAR = 10_00 * 4000;
 const cuentas = {
-  adminP: randomUUID(), adminP2: randomUUID(), adminL: randomUUID(), adminB: randomUUID(),
+  adminP: randomUUID(), adminP2: randomUUID(), adminP3: randomUUID(), adminL: randomUUID(), adminB: randomUUID(),
   particular: randomUUID(), cliente: randomUUID(), superAdmin: randomUUID(),
 };
 type Cuenta = keyof typeof cuentas;
 const roles: Record<Cuenta, string> = {
-  adminP: "admin", adminP2: "admin", adminL: "admin", adminB: "admin", particular: "usuario_particular", cliente: "cliente", superAdmin: "super_admin",
+  adminP: "admin", adminP2: "admin", adminP3: "admin", adminL: "admin", adminB: "admin", particular: "usuario_particular", cliente: "cliente", superAdmin: "super_admin",
 };
 const co = (local: string) => new Date(`${local}-05:00`);
 const AHORA = Date.now();
@@ -173,7 +173,7 @@ before(async () => {
     idusuario: cuentas[c], nombres: "Prueba", apellidos: c, correo: `${cuentas[c]}@example.test`, tipoUsuario: roles[c],
   })) });
   await prisma.adminSede.createMany({ data: [
-    { usuarioId: cuentas.adminP, gymSlug: SEDE_P }, { usuarioId: cuentas.adminP2, gymSlug: SEDE_P },
+    { usuarioId: cuentas.adminP, gymSlug: SEDE_P }, { usuarioId: cuentas.adminP2, gymSlug: SEDE_P }, { usuarioId: cuentas.adminP3, gymSlug: SEDE_P },
     { usuarioId: cuentas.adminL, gymSlug: SEDE_L }, { usuarioId: cuentas.adminB, gymSlug: SEDE_B },
   ].map((d) => ({ ...d, id: randomUUID() })) });
 });
@@ -636,66 +636,98 @@ test("la base impide conceder dos veces el mismo pago o usar otra sede u otro pl
   assert.ok(llamadasWompi.length > 0 && llamadasWompi.every((l) => l.startsWith("GET /v1/transactions")));
 });
 
-test("super_admin paga con Wompi una sede del catálogo: checkout firmado, cerrarlo no cambia nada y la aprobación extiende solo esa sede una vez", async () => {
+
+test("el admin paga y consulta solo su sede; el super_admin no puede iniciar, consultar ni conciliar pagos", async () => {
   const sedes = [SEDE_P, SEDE_L, SEDE_B];
   const vigencias = async () => Object.fromEntries(await Promise.all(sedes.map(async (s) => [s, iso(await vigencia(s))])));
+  const opcionB = async () => (await esperar(200, api("GET", "/pagos/opciones", "adminB"), "opciones adminB")).opciones;
 
-  // Opciones: todo el catálogo, solo el plan de sede, 150 USD y $600.000 COP.
-  const opciones = (await esperar(200, api("GET", "/pagos/opciones", "superAdmin"), "opciones super_admin")).opciones;
-  assert.deepEqual(opciones.map((o: Record<string, unknown>) => [o.plan, o.gym_slug, o.precio_usd_centavos, o.monto_en_centavos, o.disponible]),
-    sedes.map((s) => ["suscripcion_sede", s, 150_00, MONTO_SEDE, true]));
+  // Opciones del admin: solo su sede, plan de sede, 150 USD y $600.000 COP de prueba.
+  const opciones = await opcionB();
+  assert.deepEqual(opciones.map((o: Record<string, unknown>) => [o.plan, o.gym_slug, o.precio_usd_centavos, o.monto_en_centavos, o.disponible, o.ambiente]),
+    [["suscripcion_sede", SEDE_B, 150_00, MONTO_SEDE, true, "test"]]);
 
-  // Sin sede, con una sede inexistente o con otro importe: no se crea nada.
+  // Otra sede: no puede pagarla ni ver o conciliar sus pagos.
+  const ajeno = (await checkout("adminP", SEDE_P)).pago.referencia;
   const intentosAntes = await prisma.pagoIntento.count();
-  await esperar(400, api("POST", "/pagos/wompi/checkout", "superAdmin", { montoEnCentavos: MONTO_SEDE }), "sin sede");
-  await esperar(404, api("POST", "/pagos/wompi/checkout", "superAdmin", { gymSlug: "sede-inexistente", montoEnCentavos: MONTO_SEDE }), "sede inexistente");
-  await esperar(409, api("POST", "/pagos/wompi/checkout", "superAdmin", { gymSlug: SEDE_B, montoEnCentavos: MONTO_PARTICULAR }), "otro importe");
-  assert.equal(await prisma.pagoIntento.count(), intentosAntes);
+  await esperar(403, api("POST", "/pagos/wompi/checkout", "adminB", { gymSlug: SEDE_P, montoEnCentavos: MONTO_SEDE }), "admin en sede ajena");
+  await esperar(404, api("GET", `/pagos/estado?referencia=${ajeno}`, "adminB"), "estado de sede ajena");
+  await esperar(404, api("POST", "/pagos/conciliar", "adminB", { referencia: ajeno }), "conciliar sede ajena");
 
-  // Checkout firmado de la sede elegida: un intento PENDIENTE de Wompi.
+  // super_admin: sin acciones de pago (403 en opciones, checkout, estado y conciliación).
+  await esperar(403, api("GET", "/pagos/opciones", "superAdmin"), "opciones super_admin");
+  await esperar(403, api("POST", "/pagos/wompi/checkout", "superAdmin", { gymSlug: SEDE_B, montoEnCentavos: MONTO_SEDE }), "checkout super_admin");
+  await esperar(403, api("GET", `/pagos/estado?referencia=${ajeno}`, "superAdmin"), "estado super_admin");
+  await esperar(403, api("POST", "/pagos/conciliar", "superAdmin", { referencia: ajeno }), "conciliar super_admin");
+  assert.equal(await prisma.pagoIntento.count(), intentosAntes, "los rechazos no crean intentos");
+
+  // Checkout firmado de su sede: un intento PENDIENTE a nombre del admin.
   const antes = await vigencias();
   const periodosAntes = (await periodos(SEDE_B)).length;
-  const { pago, checkoutUrl } = await checkout("superAdmin", SEDE_B);
+  const { pago, checkoutUrl } = await checkout("adminB", SEDE_B);
+  const ref = pago.referencia;
   const url = new URL(checkoutUrl);
   assert.deepEqual([url.searchParams.get("amount-in-cents"), url.searchParams.get("currency"), url.searchParams.get("public-key")],
     ["60000000", "COP", "pub_test_integracion"]);
-  assert.equal(url.searchParams.get("signature:integrity"),
-    createHash("sha256").update(`${pago.referencia}60000000COPtest_integrity_integracion`).digest("hex"));
-  const fila = await pagoDb(pago.referencia);
-  assert.deepEqual([fila.plan, fila.gymSlug, fila.estado, fila.proveedor, fila.ambiente, fila.usuarioId, fila.montoEnCentavos],
-    ["suscripcion_sede", SEDE_B, "PENDIENTE", "wompi", "test", cuentas.superAdmin, MONTO_SEDE]);
-  assert.equal(await prisma.pagoIntento.count({ where: { usuarioId: cuentas.superAdmin, NOT: { plan: "suscripcion_sede" } } }), 0);
+  const fila = await pagoDb(ref);
+  assert.deepEqual([fila.plan, fila.gymSlug, fila.estado, fila.proveedor, fila.ambiente, fila.usuarioId],
+    ["suscripcion_sede", SEDE_B, "PENDIENTE", "wompi", "test", cuentas.adminB]);
 
-  // Checkout cerrado sin pagar: sigue pendiente y ninguna vigencia cambia.
-  const ref = pago.referencia;
-  const pendiente = (await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "superAdmin"), "estado pendiente")).pago;
-  assert.deepEqual([pendiente.estado, pendiente.transaccion_registrada], ["PENDIENTE", false]);
-  const cerrado = await esperar(200, api("POST", "/pagos/conciliar", "superAdmin", { referencia: ref }), "conciliar sin pagar");
-  assert.deepEqual([cerrado.conciliacion, cerrado.puede_reintentar, cerrado.pago.estado], ["sin_cambios", true, "PENDIENTE"]);
+  // «Consultar último pago» desde su tarjeta: el intento aparece en /opciones y conciliarlo sin transacción no cambia nada.
+  const pendiente = (await opcionB())[0].ultimo_pago;
+  assert.deepEqual([pendiente.referencia, pendiente.estado, pendiente.transaccion_registrada], [ref, "PENDIENTE", false]);
+  assert.equal("wompi_transaccion_id" in pendiente, false);
+  const sinTx = await esperar(200, api("POST", "/pagos/conciliar", "adminB", { referencia: ref }), "consulta sin transacción");
+  assert.deepEqual([sinTx.conciliacion, sinTx.pago.estado, sinTx.puede_reintentar], ["sin_cambios", "PENDIENTE", true]);
   assert.deepEqual(await vigencias(), antes);
 
-  // Quien no administra la sede no ve el intento; el admin de la sede sí.
-  for (const cuenta of ["adminP", "particular"] as const) await esperar(404, api("GET", `/pagos/estado?referencia=${ref}`, cuenta), `estado como ${cuenta}`);
-  await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "adminB"), "admin de la sede");
-
-  // Aprobación verificada (webhook firmado + consulta a Wompi): solo esa sede, una vez.
+  // Aprobación verificada: solo su sede, un período; repetir no suma.
   const tx = transaccion(ref, "APPROVED", new Date(AHORA));
   assert.equal((await esperar(200, webhook(tx), "webhook aprobado")).resultado, "aplicado");
   assert.equal((await esperar(200, webhook(tx), "webhook repetido")).resultado, "duplicado");
-  const conciliado = await esperar(200, api("POST", "/pagos/conciliar", "superAdmin", { referencia: ref }), "conciliar aprobado");
-  assert.equal(conciliado.conciliacion, "no_necesaria");
+  assert.equal((await esperar(200, api("POST", "/pagos/conciliar", "adminB", { referencia: ref }), "consulta repetida")).conciliacion, "no_necesaria");
   const despues = await vigencias();
   assert.deepEqual({ ...despues, [SEDE_B]: null }, { ...antes, [SEDE_B]: null }, "las otras sedes no cambian");
-  assert.ok(despues[SEDE_B] && (!antes[SEDE_B] || despues[SEDE_B]! > antes[SEDE_B]!), "la sede pagada se extiende");
-  const nuevos = (await periodos(SEDE_B)).slice(periodosAntes);
-  assert.equal(nuevos.length, 1, "un solo período por pago");
-  assert.deepEqual([nuevos[0].wompiTransaccionId, iso(nuevos[0].hasta)], [tx.id, despues[SEDE_B]]);
-  const estado = (await esperar(200, api("GET", `/pagos/estado?referencia=${ref}`, "superAdmin"), "estado aprobado")).pago;
-  assert.deepEqual([estado.estado, iso(estado.suscripcion.vigente_hasta)], ["APROBADO", despues[SEDE_B]]);
+  assert.ok(despues[SEDE_B] && (!antes[SEDE_B] || despues[SEDE_B]! > antes[SEDE_B]!));
+  assert.equal((await periodos(SEDE_B)).length, periodosAntes + 1, "un solo período por pago");
+  const aprobado = (await opcionB())[0];
+  assert.deepEqual([aprobado.ultimo_pago.referencia, aprobado.ultimo_pago.estado, iso(aprobado.suscripcion.vigente_hasta)], [ref, "APROBADO", despues[SEDE_B]]);
+  // Los simulados nunca cuentan como último pago.
+  const ultimoL = (await esperar(200, api("GET", "/pagos/opciones", "adminL"), "opciones adminL")).opciones[0].ultimo_pago;
+  assert.ok(ultimoL && !ultimoL.referencia.startsWith("sim-"));
+});
 
-  // El admin de la sede ve la vigencia nueva y conserva su propio flujo.
-  const opcionB = (await esperar(200, api("GET", "/pagos/opciones", "adminB"), "opciones del admin")).opciones;
-  assert.deepEqual(opcionB.map((o: { gym_slug: string; suscripcion: { vigente_hasta: string } }) => [o.gym_slug, iso(o.suscripcion.vigente_hasta)]), [[SEDE_B, despues[SEDE_B]]]);
-  await esperar(403, api("POST", "/pagos/wompi/checkout", "adminB", { gymSlug: SEDE_P, montoEnCentavos: MONTO_SEDE }), "admin en sede ajena");
-  await esperar(403, api("GET", "/pagos/opciones", "cliente"), "cliente");
+test("consultar el último pago: sin transacción no cambia nada; cuando Wompi la registra, una consulta posterior extiende la vigencia una sola vez", async () => {
+  const { ESPERA_CONCILIACION_MS } = await import("../src/service/pagos.service.js");
+  const conciliar = (referencia: string) => api("POST", "/pagos/conciliar", "adminP3", { referencia });
+  // Cuenta propia: la ruta limita las conciliaciones por usuario y minuto.
+  const ultimo = async () => (await esperar(200, api("GET", "/pagos/opciones", "adminP3"), "opciones")).opciones[0];
+
+  const { pago } = await checkout("adminP3", SEDE_P);
+  const ref = pago.referencia;
+  const vigenciaInicial = iso(await vigencia(SEDE_P));
+  const periodosIniciales = (await periodos(SEDE_P)).length;
+  const intentos = await prisma.pagoIntento.count();
+
+  const sinTx = await esperar(200, conciliar(ref), "consulta sin transacción");
+  assert.deepEqual([sinTx.conciliacion, sinTx.pago.estado, sinTx.pago.transaccion_registrada], ["sin_cambios", "PENDIENTE", false]);
+  const opcion1 = await ultimo();
+  assert.deepEqual([opcion1.ultimo_pago.referencia, iso(opcion1.suscripcion.vigente_hasta)], [ref, vigenciaInicial]);
+
+  const tx = transaccion(ref, "APPROVED", new Date(AHORA));
+  assert.equal((await esperar(200, conciliar(ref), "consulta inmediata")).conciliacion, "en_espera");
+  assert.equal(iso(await vigencia(SEDE_P)), vigenciaInicial);
+
+  await new Promise((r) => setTimeout(r, ESPERA_CONCILIACION_MS + 250));
+  const aplicada = await esperar(200, conciliar(ref), "consulta posterior");
+  assert.deepEqual([aplicada.conciliacion, aplicada.pago.estado], ["aplicado", "APROBADO"]);
+  const vigenciaNueva = iso(await vigencia(SEDE_P));
+  assert.ok(vigenciaNueva && (!vigenciaInicial || vigenciaNueva > vigenciaInicial));
+
+  assert.equal((await esperar(200, conciliar(ref), "consulta repetida")).conciliacion, "no_necesaria");
+  assert.equal((await esperar(200, webhook(tx), "webhook tardío")).resultado, "duplicado");
+  assert.equal(iso(await vigencia(SEDE_P)), vigenciaNueva);
+  assert.equal((await periodos(SEDE_P)).length, periodosIniciales + 1);
+  assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pago: { referencia: ref } } }), 1);
+  assert.equal(await prisma.pagoIntento.count(), intentos, "consultar no crea pagos");
 });

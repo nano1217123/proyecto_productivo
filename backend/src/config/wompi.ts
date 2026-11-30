@@ -2,6 +2,8 @@ import "dotenv/config";
 import { env } from "./env.js";
 import { redirectAdmitidaPorWompi } from "../lib/wompi.js";
 import { decidirSimulacionPagos } from "../lib/pagosSimulacion.js";
+import { decidirPagosPrueba, describirPagosPrueba, type PoliticaPagosPrueba } from "../lib/pagosPrueba.js";
+import { esSedeValida } from "../lib/sedes.js";
 import { endpoint as endpointEnsayo } from "../dev/ensayo.js";
 
 // «Simular pago aprobado»: solo con PAGOS_SIMULACION=true, fuera de
@@ -16,6 +18,16 @@ if (simulacion.motivo) {
   console.warn(`[pagos] PAGOS_SIMULACION=true ignorado: ${simulacion.motivo}.`);
 }
 
+// Pagos de prueba de sede: en una base compartida, solo la sede designada en
+// WOMPI_SEDE_PRUEBAS (ver lib/pagosPrueba.ts).
+const pagosPrueba = decidirPagosPrueba(
+  process.env.WOMPI_SEDE_PRUEBAS,
+  [env.databaseUrl, env.directUrl],
+  [endpointEnsayo],
+  esSedeValida
+);
+console.info(`[pagos] Pagos de prueba de sede: ${describirPagosPrueba(pagosPrueba)}.`);
+
 // Configuración del módulo de pagos con Wompi.
 // Se mantiene fuera de config/env.ts para que el módulo de pagos sea
 // independiente: si faltan las llaves o la tasa, el servidor arranca igual y
@@ -27,15 +39,29 @@ if (simulacion.motivo) {
 const CHECKOUT_URL_POR_DEFECTO = "https://checkout.wompi.co/p/";
 const API_URL_POR_DEFECTO = "https://sandbox.wompi.co/v1";
 
-// Exige el prefijo de Sandbox si la variable viene definida.
-function leerLlaveSandbox(nombre: string, prefijo: string): string {
-  const valor = process.env[nombre]?.trim() ?? "";
-  if (valor && !valor.startsWith(prefijo)) {
+// Exige el prefijo de Sandbox si la variable viene definida: una llave de
+// producción (pub_prod_, prv_prod_, prod_integrity_, prod_events_) detiene el
+// arranque.
+export function validarLlaveSandbox(nombre: string, valor: string | undefined, prefijo: string): string {
+  const limpio = valor?.trim() ?? "";
+  if (limpio && !limpio.startsWith(prefijo)) {
     throw new Error(
       `${nombre} debe ser una llave de Sandbox (prefijo "${prefijo}").`
     );
   }
-  return valor;
+  return limpio;
+}
+
+function leerLlaveSandbox(nombre: string, prefijo: string): string {
+  return validarLlaveSandbox(nombre, process.env[nombre], prefijo);
+}
+
+// La API de producción de Wompi nunca se usa en este paso.
+export function validarApiSandbox(url: string): string {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch { throw new Error("WOMPI_API_URL no es una URL válida."); }
+  if (host === "production.wompi.co") throw new Error("WOMPI_API_URL apunta a producción: solo se admite Wompi Sandbox.");
+  return url;
 }
 
 // redirect-url es opcional en Wompi. Si apunta a localhost o a una red
@@ -81,6 +107,8 @@ export interface WompiConfig {
   // PAGOS_SIMULACION=true; con NODE_ENV=production el arranque falla y con
   // una base compartida queda deshabilitada.
   simulacionHabilitada: boolean;
+  // Sedes que admiten pagos de prueba (ver lib/pagosPrueba.ts).
+  pagosPrueba: PoliticaPagosPrueba;
 }
 
 export const wompiConfig: WompiConfig = {
@@ -90,8 +118,9 @@ export const wompiConfig: WompiConfig = {
   redirectUrl: resolverRedirectUrl(),
   eventsSecret: leerLlaveSandbox("WOMPI_EVENTS_SECRET", "test_events_"),
   privateKey: leerLlaveSandbox("WOMPI_PRIVATE_KEY", "prv_test_"),
-  apiUrl: (process.env.WOMPI_API_URL?.trim() || API_URL_POR_DEFECTO).replace(/\/+$/, ""),
+  apiUrl: validarApiSandbox((process.env.WOMPI_API_URL?.trim() || API_URL_POR_DEFECTO).replace(/\/+$/, "")),
   tasaUsdCop: process.env.USD_COP_TASA?.trim() ?? "",
   ambiente: "test",
   simulacionHabilitada: simulacion.habilitada,
+  pagosPrueba,
 };

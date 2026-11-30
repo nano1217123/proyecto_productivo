@@ -27,12 +27,12 @@ test("limita los reportes y las sedes del Centro según el perfil", () => {
   const catalogo = [{ slug: "propia" }, { slug: "ajena" }];
   for (const tipo_usuario of ["cliente", "usuario_particular"]) {
     assert.deepEqual(accesoReportes({ tipo_usuario, sedes_administradas: ["ajena"] }, catalogo),
-      { personales: true, resenas: false, consolidado: false, pagoSedes: false, sedes: [] });
+      { personales: true, resenas: false, consolidado: false, sedes: [] });
   }
   assert.deepEqual(accesoReportes({ tipo_usuario: "admin", sedes_administradas: ["propia"] }, catalogo),
-    { personales: true, resenas: true, consolidado: false, pagoSedes: false, sedes: ["propia"] });
+    { personales: true, resenas: true, consolidado: false, sedes: ["propia"] });
   assert.deepEqual(accesoReportes({ tipo_usuario: "super_admin" }, catalogo),
-    { personales: true, resenas: true, consolidado: true, pagoSedes: true, sedes: ["propia", "ajena"] });
+    { personales: true, resenas: true, consolidado: true, sedes: ["propia", "ajena"] });
   assert.equal(accesoReportes(null, catalogo).personales, false);
 });
 
@@ -101,77 +101,16 @@ test("las fechas son opcionales, tienen etiquetas y acotan el rango en ambos sen
   assert.doesNotMatch(vista, / required/);
 });
 
-const bloque = await import("./PagoWompiSede.jsx");
-const PagoWompiSede = bloque.default.default ?? bloque.default;
-const pestana = await import("../reviews/components/ReviewsReportTab.jsx");
-const ReviewsReportTab = pestana.default.default ?? pestana.default;
-const opcion = (gym_slug, suscripcion, extra = {}) => ({
-  plan: "suscripcion_sede", periodo: "mensual", gym_slug, precio_usd_centavos: 15000, tasa_usd_cop: "4000",
-  monto_en_centavos: 60000000, moneda: "COP", disponible: true, motivo_no_disponible: null, suscripcion, ...extra,
-});
-const opcionesSede = [
-  opcion("laureles", { gym_slug: "laureles", estado: "activa", vigente_hasta: "2026-12-15T17:00:00.000Z" }),
-  opcion("poblado", { gym_slug: "poblado", estado: "sin_suscripcion", vigente_hasta: null }),
-  opcion("belen", { gym_slug: "belen", estado: "sin_suscripcion", vigente_hasta: null },
-    { disponible: false, monto_en_centavos: null, motivo_no_disponible: "La tasa de cambio no es válida." }),
-];
-const renderBloque = props => renderToStaticMarkup(React.createElement(PagoWompiSede, { opcionesIniciales: opcionesSede, ...props }));
-const botonPagar = /<button type="button"[^>]*>Pagar con Wompi<\/button>/;
-
-test("la simulación ya no aparece: ni categoría ni botón en el Centro", () => {
+test("Membresías del super_admin es de solo lectura: sin pagar, simular ni consultar pagos", () => {
   perfil = { tipo_usuario: "super_admin" };
-  for (const gym of [undefined, "ajena"]) {
-    const vista = renderToStaticMarkup(React.createElement(CentroReportes, { gym }));
+  for (const props of [{}, { gym: "ajena" }, { gym: "otra", categoria: "membresias" }]) {
+    const vista = renderToStaticMarkup(React.createElement(CentroReportes, props));
     assert.match(vista, /aria-label="Membresías"/);
-    assert.doesNotMatch(vista, /Simulación|Simular pago/);
+    assert.doesNotMatch(vista, /Pagar con Wompi|Consultar último pago|Pago de la sede|Simula/);
   }
-});
-
-test("?categoria=membresias abre Membresías con el pago de la sede solo para super_admin", () => {
-  perfil = { tipo_usuario: "super_admin" };
-  const vista = renderToStaticMarkup(React.createElement(CentroReportes, { gym: "otra", categoria: "membresias" }));
-  assert.match(vista, /aria-label="Membresías" aria-pressed="true"/);
-  assert.match(vista, /value="otra" selected/);
-  assert.match(vista, /<h3[^>]*>Pago de la sede<\/h3>/);
-  perfil = { tipo_usuario: "admin", sedes_administradas: ["propia"] };
-  const admin = renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" }));
-  assert.match(admin, /aria-label="Membresías" aria-pressed="true"/);
-  assert.doesNotMatch(admin, /Pago de la sede|Pagar con Wompi/);
+  const membresias = renderToStaticMarkup(React.createElement(CentroReportes, { gym: "otra", categoria: "membresias" }));
+  assert.match(membresias, /aria-label="Membresías" aria-pressed="true"/);
+  assert.match(membresias, /Descargar CSV/);
   perfil = { tipo_usuario: "cliente" };
   assert.match(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Tipo de reporte personal/);
-});
-
-test("el bloque muestra la sede, su vigencia, 150 USD/mes y el importe COP del backend", () => {
-  const vista = renderBloque({ sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false });
-  assert.match(vista, /<dt>Sede<\/dt><dd>Power Laureles<\/dd>/);
-  assert.match(vista, /<dt>Estado<\/dt><dd><span[^>]*>Activa<\/span>/);
-  assert.match(vista, /<dt>Vencimiento actual<\/dt><dd>Vence el 15 de diciembre de 2026/);
-  assert.match(vista, /<dt>Plan<\/dt><dd>150 USD\/mes<\/dd>/);
-  assert.match(vista, /<dt>Importe a pagar<\/dt><dd>\$\s600\.000 COP<small[^>]*>Tasa de prueba: 1 USD = 4\.000 COP/);
-  assert.match(vista, botonPagar);
-  assert.doesNotMatch(vista, /<button[^>]* disabled=""/);
-  assert.doesNotMatch(vista, /Simular/);
-  assert.match(renderBloque({ sede: { id: "poblado", nombre: "El Poblado" }, consolidado: false }), /Sin pagos aprobados/);
-});
-
-test("Consolidado, una sede sin importe o una sede desconocida deshabilitan Pagar con Wompi", () => {
-  const consolidado = renderBloque({ sede: { id: "laureles" }, consolidado: true });
-  assert.match(consolidado, /Elige «Gimnasio específico» y una sede para pagar su suscripción/);
-  assert.match(consolidado, /<button[^>]* disabled=""[^>]*>Pagar con Wompi/);
-  assert.doesNotMatch(consolidado, /600\.000|Power Laureles/);
-  const sinTasa = renderBloque({ sede: { id: "belen", nombre: "Belén" }, consolidado: false });
-  assert.match(sinTasa, /No disponible[\s\S]*La tasa de cambio no es válida[\s\S]* disabled=""/);
-  assert.match(renderBloque({ sede: { id: "otra" }, consolidado: false }), /no admite pagos de suscripción[\s\S]* disabled=""/);
-  assert.match(renderToStaticMarkup(React.createElement(PagoWompiSede, { sede: { id: "laureles" }, consolidado: false })),
-    /Cargando el importe[\s\S]* disabled=""[^>]*>Pagar con Wompi/);
-});
-
-test("en Membresías el pago queda debajo de las descargas, dentro del mismo panel", () => {
-  const vista = renderToStaticMarkup(React.createElement(ReviewsReportTab, {
-    sede: { id: "laureles", nombre: "Power Laureles" }, esSuperAdmin: true, membresias: true, setAlcance() {},
-  }, React.createElement(PagoWompiSede, { opcionesIniciales: opcionesSede, sede: { id: "laureles", nombre: "Power Laureles" }, consolidado: false })));
-  const pdf = vista.indexOf("Descargar PDF");
-  assert.ok(pdf > 0 && vista.indexOf("Pagar con Wompi") > pdf);
-  assert.equal((vista.match(/<\/section>/g) ?? []).length, 2);
-  assert.ok(vista.endsWith("</section></section>"));
 });

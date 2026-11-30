@@ -16,6 +16,7 @@ import type {
   RecuperarAprobacionWompiInput,
   ResultadoAplicacionWompi,
   TransaccionEnRevisionInput,
+  UltimoPagoSede,
 } from "../types/pagos.types.js";
 
 // Violación de un índice único al conceder un período: otra transacción
@@ -348,6 +349,28 @@ export function createPagosRepository() {
     },
 
     // Vigencia actual de varias sedes.
+    // Último intento de Wompi (no simulado) de cada sede: lo que se puede
+    // consultar o conciliar desde Membresías sin crear otro pago.
+    async findUltimosIntentosSede(gymSlugs: string[]): Promise<Map<string, UltimoPagoSede>> {
+      try {
+        const filas = await prisma.pagoIntento.findMany({
+          where: { gymSlug: { in: gymSlugs }, plan: "suscripcion_sede", proveedor: "wompi" },
+          distinct: ["gymSlug"],
+          orderBy: [{ gymSlug: "asc" }, { creadoEn: "desc" }],
+          select: { gymSlug: true, referencia: true, estado: true, creadoEn: true, wompiTransaccionId: true },
+        });
+        return new Map(filas.filter((f) => f.gymSlug).map((f) => [f.gymSlug as string, {
+          referencia: f.referencia,
+          estado: f.estado as EstadoPago,
+          creado_en: f.creadoEn,
+          transaccion_registrada: f.wompiTransaccionId !== null,
+        }]));
+      } catch (error) {
+        console.error("Error al consultar el último pago de las sedes:", error);
+        throw new AppError(500, "Error al consultar la base de datos.");
+      }
+    },
+
     async findSuscripcionesSede(gymSlugs: string[]): Promise<Map<string, Date | null>> {
       try {
         const filas = await prisma.suscripcionSede.findMany({

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { HttpError } from "@/src/lib/api/httpClient";
-import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { paymentsApi } from "../api/paymentsApi";
 import {
   presentacionResultado,
@@ -114,7 +113,6 @@ function leerIdentificador(params) {
 
 function PaymentResult() {
   const params = useSearchParams();
-  const { profile } = useAuth();
   const router = useRouter();
   const desdeUrl = leerIdentificador(params);
   const referencia = desdeUrl.referencia;
@@ -265,7 +263,7 @@ function PaymentResult() {
 
   const consultando = fase === "consultando";
   const vista = pago
-    ? presentacionResultado(pago, { consultando, cierreConfirmado: conciliacion.cierre, errorConciliacion: conciliacion.fallo, rol: profile?.tipo_usuario })
+    ? presentacionResultado(pago, { consultando, cierreConfirmado: conciliacion.cierre, errorConciliacion: conciliacion.fallo })
     : null;
 
   return (
@@ -392,9 +390,7 @@ function PaymentResult() {
             <Link href="/login" className={BOTON_PRINCIPAL}>Iniciar sesión</Link>
           )}
           {!pago && (fase === "sin-referencia" || error?.tipo === "no-encontrado") && (
-            profile?.tipo_usuario === "super_admin"
-              ? <Link href="/dashboard/reportes?categoria=membresias" className={BOTON_SECUNDARIO}>Volver a Reportes → Membresías</Link>
-              : <Link href="/dashboard/pagos" className={BOTON_SECUNDARIO}>Revisar opciones de pago</Link>
+            <Link href="/dashboard/pagos" className={BOTON_SECUNDARIO}>Revisar opciones de pago</Link>
           )}
         </div>
       </div>

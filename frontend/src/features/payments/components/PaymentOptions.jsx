@@ -6,10 +6,8 @@ import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { HttpError } from "@/src/lib/api/httpClient";
 import { paymentsApi } from "../api/paymentsApi";
 import {
-  accionSuscripcion,
   estadoSuscripcion,
   explicacionVigencia,
-  formatearFechaColombia,
   esUrlCheckoutWompi,
   formatearCop,
   formatearTasa,
@@ -22,30 +20,11 @@ import {
   puedePagar,
 } from "../lib/payments";
 import { cardClass, focusRing, primaryButton, secondaryButton } from "../lib/estilos";
+import { consultaFallida, consultaRespondida, iniciarConsulta } from "../lib/ultimoPago";
+import TarjetaSedePago, { AvisoPagoPrueba } from "./TarjetaSedePago";
 
 const claveOpcion = (opcion) => opcion.gym_slug ?? "personal";
 const FOCO_CONFIRMACION = Symbol("confirmacion");
-
-const TONOS_SUSCRIPCION = {
-  exito: "border-[rgba(91,212,143,.45)] bg-[rgba(38,112,69,.18)] text-[#75dfa2]",
-  error: "border-[rgba(255,121,121,.42)] bg-[rgba(120,42,42,.18)] text-[#ff9898]",
-  neutro: "border-[#41433f] bg-[#171817] text-[#c8cbc5]",
-};
-
-// Estado de la suscripción de una sede: etiqueta y vencimiento.
-function EstadoSede({ suscripcion }) {
-  const estado = estadoSuscripcion(suscripcion);
-  const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
-  return (
-    <p className="m-0 mt-2 flex flex-wrap items-center gap-2 text-xs text-[#a9afa7]">
-      <span className={`px-2 py-0.5 rounded border font-extrabold tracking-wide ${TONOS_SUSCRIPCION[estado.tono]}`}>
-        {estado.etiqueta}
-      </span>
-      {vence && <span>{suscripcion.estado === "activa" ? `Vence el ${vence}` : `Venció el ${vence}`}</span>}
-      {!vence && <span>Aún no hay pagos aprobados para esta sede.</span>}
-    </p>
-  );
-}
 
 // Opciones de pago del usuario autenticado y confirmación previa al checkout.
 // La usan la página /dashboard/pagos y la pestaña «Suscripción» del admin.
@@ -70,7 +49,8 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
   const [seleccion, setSeleccion] = useState(null);
   const [procesando, setProcesando] = useState(false);
   const [ultimaReferencia, setUltimaReferencia] = useState(null);
-  const [referenciaSede, setReferenciaSede] = useState(null);
+  // Consulta del último pago de cada sede: clave de la opción → { referencia, aviso, error, cargando }.
+  const [consultas, setConsultas] = useState({});
   // Bloqueo síncrono contra dobles clics: el estado de React se aplica en
   // el siguiente render; el ref, de inmediato.
   const enviandoRef = useRef(false);
@@ -117,15 +97,6 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
   }, []);
 
   useEffect(() => {
-    if (!scoped || !ultimaReferencia) return;
-    const request = new AbortController();
-    paymentsApi.getPaymentStatus({ referencia: ultimaReferencia }, { signal: request.signal }).then(pago => {
-      if (!request.signal.aborted && pago?.gym_slug === gymSlug) setReferenciaSede(ultimaReferencia);
-    }).catch(() => {});
-    return () => request.abort();
-  }, [gymSlug, scoped, ultimaReferencia]);
-
-  useEffect(() => {
     if (loading || !autorizado) return;
     let cancelado = false;
 
@@ -168,6 +139,24 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
     setError("");
     focoPendienteRef.current = claveOpcion(seleccion);
     setSeleccion(null);
+  }
+
+  // «Consultar último pago» de una sede: concilia ese mismo intento con Wompi
+  // (el backend comprueba que la sede está asignada al admin) y recarga las
+  // opciones para mostrar la vigencia. No crea pagos. Si falla, se conserva
+  // el estado anterior y el error se muestra aparte.
+  async function consultarUltimoPago(opcion) {
+    const clave = claveOpcion(opcion);
+    const referencia = opcion.ultimo_pago?.referencia;
+    if (!referencia || consultas[clave]?.cargando) return;
+    setConsultas((previas) => ({ ...previas, [clave]: iniciarConsulta(previas[clave], referencia) }));
+    try {
+      const resultado = await paymentsApi.reconcilePayment(referencia);
+      setConsultas((previas) => ({ ...previas, [clave]: consultaRespondida(referencia, resultado, nombreSede(opcion.gym_slug)) }));
+      setRecargas((n) => n + 1);
+    } catch (err) {
+      setConsultas((previas) => ({ ...previas, [clave]: consultaFallida(previas[clave], referencia, err) }));
+    }
   }
 
   // Único punto que crea el intento: el botón final «Pagar con Wompi».
@@ -225,7 +214,7 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
     );
   }
 
-  const referenciaVisible = !scoped || referenciaSede === ultimaReferencia ? ultimaReferencia : null;
+  const referenciaVisible = scoped ? null : ultimaReferencia;
   return (
     <div className={scoped ? "gym-stack-sm gym-payment" : "flex flex-col gap-4"}>
       {!seleccion && avisoError}
@@ -306,6 +295,10 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
 
           {error && <div className="mt-5">{avisoError}</div>}
 
+          {seleccion.ambiente === "test" && (
+            <div className="mt-5"><AvisoPagoPrueba id="aviso-prueba-confirmacion" /></div>
+          )}
+
           <div className="mt-5 flex flex-col sm:flex-row sm:flex-wrap gap-3">
             <button
               type="button"
@@ -313,6 +306,7 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
               onClick={pagarConWompi}
               disabled={procesando || cargandoOpciones}
               aria-busy={procesando}
+              aria-describedby={seleccion.ambiente === "test" ? "aviso-prueba-confirmacion" : undefined}
             >
               {procesando ? "Conectando con Wompi..." : "Pagar con Wompi"}
             </button>
@@ -348,57 +342,20 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
         opciones.map((opcion) => {
           const clave = claveOpcion(opcion);
           return (
-            <article
+            <TarjetaSedePago
               key={clave}
-              className={scoped ? "gym-card gym-card-accent gym-stack-sm" : `${cardClass} flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-4`}
-            >
-              <div>
-                <p className="m-0 mb-1.5 text-[11px] font-extrabold tracking-[1.8px] uppercase text-[#b56cff]">
-                  {nombrePlan(opcion.plan)}
-                </p>
-                <Titulo className="m-0 text-xl">
-                  {opcion.gym_slug ? nombreSede(opcion.gym_slug) : "Tu cuenta"}
-                </Titulo>
-                {scoped ? <p className="gym-plan-price">{formatearUsd(opcion.precio_usd_centavos)} <small>/ {nombrePeriodo(opcion.periodo)}</small></p> : opcion.disponible ? (
-                  <p className="m-0 mt-2 text-2xl font-extrabold">
-                    {formatearCop(opcion.monto_en_centavos)}{" "}
-                    <span className="text-sm font-bold text-[#a9afa7]">
-                      {opcion.moneda} / {nombrePeriodo(opcion.periodo)}
-                    </span>
-                  </p>
-                ) : (
-                  <p className="m-0 mt-1.5 text-sm text-[#c8cbc5]">
-                    {formatearUsd(opcion.precio_usd_centavos)} /{" "}
-                    {nombrePeriodo(opcion.periodo)}
-                  </p>
-                )}
-                <p className="m-0 mt-1 text-xs text-[#a9afa7]">
-                  {opcion.disponible
-                    ? scoped ? `Valor en Wompi · ${formatearCop(opcion.monto_en_centavos)} ${opcion.moneda}` : `${formatearUsd(opcion.precio_usd_centavos)} · tasa de prueba 1 USD = ${formatearTasa(opcion.tasa_usd_cop)} COP`
-                    : opcion.motivo_no_disponible || "Pago no disponible en este momento."}
-                </p>
-                {opcion.suscripcion && <EstadoSede suscripcion={opcion.suscripcion} />}
-              </div>
-              {scoped && <div className="gym-stack-sm">
-                <p>Suscripción de la sede a J&J Gym para administrar clientes, reseñas y reportes desde la plataforma.</p>
-                <p>Proveedor de pago · Wompi</p>
-              </div>}
-              <button
-                type="button"
-                ref={(nodo) => {
-                  if (nodo) botonesContinuarRef.current.set(clave, nodo);
-                  else botonesContinuarRef.current.delete(clave);
-                }}
-                className={scoped ? "gym-button gym-primary" : primaryButton}
-                disabled={!opcion.disponible || cargandoOpciones}
-                onClick={() => elegir(opcion)}
-                aria-label={opcion.suscripcion
-                  ? `${accionSuscripcion(opcion.suscripcion)} la suscripción de ${nombreSede(opcion.gym_slug)}`
-                  : `Continuar con ${nombrePlan(opcion.plan)}${opcion.gym_slug ? ` de ${nombreSede(opcion.gym_slug)}` : ""}`}
-              >
-                {opcion.suscripcion ? accionSuscripcion(opcion.suscripcion) : "Continuar al pago"}
-              </button>
-            </article>
+              opcion={opcion}
+              scoped={scoped}
+              Titulo={Titulo}
+              bloqueado={cargandoOpciones || procesando}
+              consulta={consultas[clave]?.referencia === opcion.ultimo_pago?.referencia ? consultas[clave] : null}
+              onElegir={elegir}
+              onConsultar={consultarUltimoPago}
+              botonRef={(nodo) => {
+                if (nodo) botonesContinuarRef.current.set(clave, nodo);
+                else botonesContinuarRef.current.delete(clave);
+              }}
+            />
           );
         })}
 
