@@ -99,7 +99,7 @@ Todos los pasos (Docker, Prisma y las suites) son procesos hijo **asíncronos**:
 
 ### Modo de ejecución
 
-Hay **un solo modo**, el completo, y es igual en local y en la CI: las 8 suites y los 45 casos actuales son obligatorios. No existe un modo reducido. Sin Docker, el comando falla e indica qué suites quedaron sin ejecutar.
+Hay **un solo modo**, el completo, y es igual en local y en la CI: las 8 suites son obligatorias y cada una debe ejecutar al menos un caso, sin casos omitidos. El total de casos no se fija: crece cuando una suite agrega pruebas (por ejemplo, el #65 lleva `suscripcionSede` de 18 a 19 casos). No existe un modo reducido. Sin Docker, el comando falla e indica qué suites quedaron sin ejecutar.
 
 Los servicios externos no se contactan:
 - **Wompi:** las suites usan un servidor HTTP local que lo simula y llaves `pub_test_…` ficticias.
