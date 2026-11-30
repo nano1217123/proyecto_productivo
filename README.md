@@ -4853,7 +4853,7 @@ Comandos reproducibles (los mismos de la CI en GitHub Actions; detalle, versione
 # Desde backend
 npm ci && npx prisma generate --config prisma7.config.ts
 npm run typecheck && npm run test:unit
-PRUEBAS_PG_URL=postgresql://usuario:clave@127.0.0.1:5432/postgres npm run test:integration   # PostgreSQL desechable en loopback
+npm run test:integration   # requiere Docker: levanta y elimina su propio PostgreSQL desechable
 ```
 
 ```bash

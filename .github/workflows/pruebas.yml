@@ -54,26 +54,10 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # PostgreSQL temporal del runner, con credenciales desechables. Solo vive
-    # durante este job: la CI nunca se conecta a Neon.
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: jjgym_ci
-          POSTGRES_PASSWORD: ci-desechable-solo-pruebas
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U jjgym_ci -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 24
-    env:
-      PRUEBAS_PG_URL: postgresql://jjgym_ci:ci-desechable-solo-pruebas@127.0.0.1:5432/postgres
-      # Las suites de métricas levantan su propio contenedor: aquí son obligatorias.
-      PRUEBAS_EXIGIR_DOCKER: "1"
+    # Sin servicio compartido: scripts/pruebas/integracion.mjs levanta su
+    # propio PostgreSQL desechable (Docker) para esta ejecución, con puerto y
+    # credenciales aleatorios, y lo elimina al terminar. La CI nunca se
+    # conecta a Neon.
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -85,18 +69,9 @@ jobs:
         run: npm ci
       - name: Generar el cliente de Prisma
         run: npx prisma generate --config prisma7.config.ts
-      - name: Esperar a PostgreSQL
-        run: |
-          for i in $(seq 1 60); do
-            if node -e "require('node:net').connect(5432, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"; then
-              echo "PostgreSQL acepta conexiones."; exit 0
-            fi
-            sleep 2
-          done
-          echo "PostgreSQL no quedó listo a tiempo."; exit 1
-      - name: Descargar la imagen de PostgreSQL de las suites de métricas
+      - name: Descargar la imagen de PostgreSQL
         run: docker pull postgres:18
-      - name: Pruebas de integración (migra solo bases temporales)
+      - name: Pruebas de integración (8 suites obligatorias, solo bases desechables)
         run: npm run test:integration
 
   frontend:

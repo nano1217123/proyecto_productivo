@@ -1,28 +1,34 @@
 // Pruebas de integración del backend (npm run test:integration).
 //
-// Requisitos:
-// - PRUEBAS_PG_URL: URL de administración de un PostgreSQL desechable en
-//   loopback (127.0.0.1, localhost o ::1), con permiso para crear bases.
-//   Ejemplo: postgresql://usuario:clave@127.0.0.1:5432/postgres
-//   Nunca se admite otra base: el script se niega a continuar.
-// - Docker (opcional en local, obligatorio con PRUEBAS_EXIGIR_DOCKER=1): las
-//   suites de métricas del usuario particular levantan su propio contenedor
-//   de PostgreSQL. Sin Docker se omiten y el resumen lo indica.
+// Cada ejecución es independiente:
+// - Levanta su PROPIO PostgreSQL desechable (contenedor postgres:18 en
+//   127.0.0.1, puerto aleatorio, credenciales aleatorias) y crea dentro las
+//   bases de las suites. Nunca se conecta a otro servidor: ni a Neon ni a un
+//   PostgreSQL local existente, así que una base preexistente con el mismo
+//   nombre en otro servidor no se toca.
+// - No borra nada al empezar. Si una base ya existiera en su servidor (no
+//   debería: el contenedor es nuevo), falla con un mensaje claro sin tocarla.
+// - Todos sus contenedores llevan las etiquetas jjgym.pruebas=integracion y
+//   jjgym.pruebas.ejecucion=<id>, y nombres con ese <id>. Al terminar (bien,
+//   con fallos o interrumpida con Ctrl+C/SIGTERM) elimina solo los suyos.
+// - Es estricta: deben ejecutarse las 8 suites esperadas, cada una con más de
+//   cero casos y sin casos omitidos. Lo contrario es un fallo que se nombra.
 //
-// Para cada suite con base propia: borra y crea su base *_test, la deja en
-// zona GMT (como Neon) y aplica las migraciones con el Prisma del lockfile.
-// Las suites corren de una en una; los servicios externos (Wompi, Cloudinary,
-// correo) los sustituyen dobles de prueba dentro de cada suite.
+// Requisito único: Docker (también en GitHub Actions). No hay modo reducido.
+// Ver docs/pruebas.md.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { setTimeout as pausa } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const BACKEND = fileURLToPath(new URL("../..", import.meta.url));
 const PRISMA = fileURLToPath(new URL("../../node_modules/prisma/build/index.js", import.meta.url));
 const IMAGEN_POSTGRES = process.env.PRUEBAS_IMAGEN_POSTGRES ?? "postgres:18";
-const exigirDocker = process.env.PRUEBAS_EXIGIR_DOCKER === "1";
+const EJECUCION = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+const ETIQUETAS = ["--label", "jjgym.pruebas=integracion", "--label", `jjgym.pruebas.ejecucion=${EJECUCION}`];
 
-// Suite → variable que lee y base que exige (nombre fijo en cada suite).
+// Suite → variable que lee y base que exige (cada suite valida ese nombre).
 const SUITES_CON_BASE = [
   ["session.postgres.integration.ts", "JJGYM_SESSION_TEST_DATABASE", "jjgym_session_test"],
   ["entrenamientos.integration.ts", "JJGYM_TRAINING_TEST_DATABASE", "jjgym_training_test"],
@@ -31,112 +37,191 @@ const SUITES_CON_BASE = [
   ["invitacionCliente.postgres.integration.ts", "JJGYM_INVITACIONES_TEST_DATABASE", "jjgym_invitaciones_test"],
   ["suscripcionSede.integration.ts", "JJGYM_SUSCRIPCIONES_TEST_DATABASE", "jjgym_suscripciones_test"],
 ];
-// Suites que manejan su propio contenedor (ver scripts/metricas/README.md).
+// Suites que reciben su propio contenedor (ver scripts/metricas/README.md).
 const SUITES_CON_CONTENEDOR = ["particular.postgres.integration.ts", "particular.expansion.integration.ts"];
+const ESPERADAS = [...SUITES_CON_BASE.map(([archivo]) => archivo), ...SUITES_CON_CONTENEDOR];
 
-function fallar(mensaje) {
-  console.error(`\n[pruebas] ${mensaje}`);
-  process.exit(1);
+class FalloPruebas extends Error {}
+const fallar = (mensaje) => { throw new FalloPruebas(mensaje); };
+const log = (mensaje) => console.log(`[pruebas ${EJECUCION}] ${mensaje}`);
+
+// ---------------------------------------------------------------------------
+// Recursos propios y limpieza
+// ---------------------------------------------------------------------------
+const contenedores = []; // { nombre, id? }: los que esta ejecución intentó crear
+const basesCreadas = []; // solo las creadas con éxito; viven dentro del contenedor propio
+let hijoActual = null;
+let limpiado = false;
+
+const dockerSync = (args) => spawnSync("docker", args, { encoding: "utf8" });
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+// Síncrona a propósito: también se usa desde manejadores de señales y "exit".
+function limpiar() {
+  if (limpiado) return;
+  limpiado = true;
+  hijoActual?.kill();
+  for (const { nombre } of [...contenedores].reverse()) {
+    // Doble comprobación: el nombre lleva el id de esta ejecución y la
+    // etiqueta debe coincidir. Nunca se elimina un contenedor ajeno.
+    const etiqueta = dockerSync(["inspect", "--format", '{{index .Config.Labels "jjgym.pruebas.ejecucion"}}', nombre]);
+    if (etiqueta.status !== 0) continue; // ya no existe
+    if (etiqueta.stdout.trim() !== EJECUCION) {
+      console.error(`[pruebas ${EJECUCION}] ${nombre} no pertenece a esta ejecución: no se toca.`);
+      continue;
+    }
+    const r = dockerSync(["rm", "-f", "-v", nombre]);
+    console.log(r.status === 0 ? `[pruebas ${EJECUCION}] eliminado ${nombre}` : `[pruebas ${EJECUCION}] no se pudo eliminar ${nombre}: ${r.stderr.trim()}`);
+  }
+}
+process.on("exit", limpiar);
+for (const [senal, codigo] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+  process.once(senal, () => {
+    console.error(`\n[pruebas ${EJECUCION}] interrumpida (${senal}): eliminando los recursos de esta ejecución…`);
+    limpiar();
+    process.exit(codigo);
+  });
 }
 
-const admin = (() => {
-  if (!process.env.PRUEBAS_PG_URL) fallar("Falta PRUEBAS_PG_URL (PostgreSQL desechable en loopback). Ver docs/pruebas.md.");
-  let url;
-  try { url = new URL(process.env.PRUEBAS_PG_URL); } catch { fallar("PRUEBAS_PG_URL no es una URL válida."); }
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (!/^postgres(ql)?:$/.test(url.protocol) || !["127.0.0.1", "localhost", "::1"].includes(host)) {
-    fallar("PRUEBAS_PG_URL debe apuntar a un PostgreSQL local (loopback). Nunca a Neon ni a otra base compartida.");
+// ---------------------------------------------------------------------------
+// Contenedores y bases
+// ---------------------------------------------------------------------------
+async function levantarPostgres(nombre, usuario, clave, base, etiquetasExtra = []) {
+  // El nombre se registra antes de crear: si «docker run» crea el contenedor
+  // pero falla después, la limpieza lo encuentra por nombre + etiqueta.
+  contenedores.push({ nombre });
+  const r = dockerSync(["run", "-d", "--rm", "--name", nombre, ...ETIQUETAS, ...etiquetasExtra,
+    "-e", `POSTGRES_USER=${usuario}`, "-e", `POSTGRES_PASSWORD=${clave}`, "-e", `POSTGRES_DB=${base}`,
+    "-p", "127.0.0.1::5432", IMAGEN_POSTGRES]);
+  if (r.status !== 0) fallar(`No se pudo crear el contenedor ${nombre}:\n${r.stderr.trim()}`);
+  const id = r.stdout.trim().split("\n").at(-1);
+  // Listo cuando acepta conexiones TCP (el servidor temporal de initdb solo escucha por socket).
+  for (let i = 0; i < 120; i++) {
+    if (dockerSync(["exec", id, "pg_isready", "-h", "127.0.0.1", "-U", usuario, "-d", base]).status === 0) {
+      const puerto = docker("port", id, "5432/tcp").split("\n").find((l) => l.startsWith("127.0.0.1:"))?.split(":")[1];
+      if (!puerto) fallar(`El contenedor ${nombre} no publicó el puerto 5432 en 127.0.0.1.`);
+      return { id, puerto };
+    }
+    await pausa(1000);
   }
-  url.hostname = "127.0.0.1"; // las suites exigen 127.0.0.1
-  return url;
-})();
-const urlDe = (base) => { const u = new URL(admin.href); u.pathname = `/${base}`; return u.href; };
+  fallar(`El PostgreSQL del contenedor ${nombre} no quedó listo.`);
+}
 
-function prisma(args, url, opciones = {}) {
+function prisma(args, url, input) {
   const r = spawnSync(process.execPath, [PRISMA, ...args, "--config", "prisma7.config.ts"], {
-    cwd: BACKEND, encoding: "utf8", input: opciones.input,
+    cwd: BACKEND, encoding: "utf8", input,
     env: { ...process.env, DATABASE_URL: url, DIRECT_URL: url, PRISMA_HIDE_UPDATE_MESSAGE: "1" },
   });
-  if (r.status !== 0) fallar(`prisma ${args[0]} ${args[1] ?? ""} falló:\n${(r.stdout ?? "") + (r.stderr ?? "")}`);
-  return r.stdout;
-}
-// DROP/CREATE DATABASE no admiten transacciones: una sentencia por llamada.
-const sqlAdmin = (sentencia) => prisma(["db", "execute", "--stdin"], admin.href, { input: sentencia });
-
-function prepararBase(base) {
-  sqlAdmin(`DROP DATABASE IF EXISTS ${base} WITH (FORCE)`);
-  sqlAdmin(`CREATE DATABASE ${base}`);
-  sqlAdmin(`ALTER DATABASE ${base} SET timezone TO 'GMT'`);
-  prisma(["migrate", "deploy"], urlDe(base));
+  return { ok: r.status === 0, salida: (r.stdout ?? "") + (r.stderr ?? "") };
 }
 
-// Ejecuta una suite y devuelve sus totales según el resumen de node --test.
+function crearBase(admin, base) {
+  // Sin DROP previo. CREATE DATABASE no admite transacciones: una sentencia por llamada.
+  const creada = prisma(["db", "execute", "--stdin"], admin.href, `CREATE DATABASE ${base}`);
+  if (!creada.ok) {
+    if (/already exists|42P04|ya existe/i.test(creada.salida)) {
+      fallar(`La base ${base} ya existe en el PostgreSQL de esta ejecución. No se modifica ni se borra; revisa qué la creó.`);
+    }
+    fallar(`No se pudo crear la base ${base}:\n${creada.salida}`);
+  }
+  basesCreadas.push(base);
+  const url = new URL(admin.href);
+  url.pathname = `/${base}`;
+  const zona = prisma(["db", "execute", "--stdin"], admin.href, `ALTER DATABASE ${base} SET timezone TO 'GMT'`);
+  if (!zona.ok) fallar(`No se pudo dejar ${base} en GMT:\n${zona.salida}`);
+  const migrar = prisma(["migrate", "deploy"], url.href);
+  if (!migrar.ok) fallar(`prisma migrate deploy falló en ${base}:\n${migrar.salida}`);
+  return url.href;
+}
+
+// ---------------------------------------------------------------------------
+// Suites
+// ---------------------------------------------------------------------------
 function ejecutarSuite(archivo, env = {}) {
   return new Promise((resolve) => {
     const hijo = spawn(process.execPath, ["--test", "--test-concurrency=1", "--experimental-test-module-mocks", "--import", "tsx", `tests/${archivo}`],
       { cwd: BACKEND, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    hijoActual = hijo;
     let salida = "";
     for (const flujo of [hijo.stdout, hijo.stderr]) flujo.on("data", (d) => { salida += d; process.stdout.write(d); });
     hijo.on("close", (codigo) => {
+      hijoActual = null;
       const total = (nombre) => Number(salida.match(new RegExp(`^ℹ ${nombre} (\\d+)`, "m"))?.[1] ?? 0);
-      resolve({ archivo, codigo, pruebas: total("tests"), pasan: total("pass"), fallan: total("fail"), omitidas: total("skipped") });
+      resolve({ archivo, codigo, pruebas: total("tests"), pasan: total("pass"), fallan: total("fail"),
+        omitidas: total("skipped"), pendientes: total("todo"), canceladas: total("cancelled") });
     });
   });
 }
 
-function dockerDisponible() {
-  return spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" }).status === 0;
+function problemaDe(r) {
+  if (r.codigo !== 0 && r.fallan) return `${r.fallan} casos fallan`;
+  if (r.codigo !== 0) return `terminó con código ${r.codigo}`;
+  if (r.pruebas === 0) return "ejecutó cero casos";
+  if (r.omitidas) return `${r.omitidas} casos omitidos`;
+  if (r.pendientes) return `${r.pendientes} casos pendientes (todo)`;
+  if (r.canceladas) return `${r.canceladas} casos cancelados`;
+  return null;
 }
-const docker = (...args) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 
-function levantarContenedor(opciones) {
-  const id = docker("run", "-d", "--rm", ...opciones, "-e", "POSTGRES_USER=metricas_test", "-e", "POSTGRES_PASSWORD=solo-pruebas-locales",
-    "-e", "POSTGRES_DB=metricas_test", "-p", "127.0.0.1::5432", IMAGEN_POSTGRES);
-  // Listo cuando acepta conexiones TCP (el servidor temporal de initdb solo escucha por socket).
-  for (let i = 0; i < 120; i++) {
-    if (spawnSync("docker", ["exec", id, "pg_isready", "-h", "127.0.0.1", "-U", "metricas_test", "-d", "metricas_test"]).status === 0) return id;
-    spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 1000)"]);
+async function main() {
+  log(`inicio · imagen ${IMAGEN_POSTGRES} · etiqueta jjgym.pruebas.ejecucion=${EJECUCION}`);
+  if (process.env.PRUEBAS_PG_URL) log("aviso: PRUEBAS_PG_URL ya no se usa; cada ejecución levanta su propio PostgreSQL.");
+
+  // 1. Las suites del repositorio deben coincidir con las esperadas.
+  const encontradas = readdirSync(new URL("../../tests/", import.meta.url)).filter((f) => f.endsWith(".integration.ts")).sort();
+  const faltan = ESPERADAS.filter((s) => !encontradas.includes(s));
+  const sobran = encontradas.filter((s) => !ESPERADAS.includes(s));
+  if (faltan.length) fallar(`Faltan suites esperadas en tests/: ${faltan.join(", ")}`);
+  if (sobran.length) fallar(`Hay suites de integración que el lanzador no ejecuta (agrégalas a scripts/pruebas/integracion.mjs): ${sobran.join(", ")}`);
+
+  // 2. Docker es obligatorio: sin él no hay PostgreSQL propio.
+  if (dockerSync(["info", "--format", "{{.ServerVersion}}"]).status !== 0) {
+    fallar(`Docker no está disponible: no se puede levantar el PostgreSQL de la ejecución. No se ejecutó ninguna de las ${ESPERADAS.length} suites: ${ESPERADAS.join(", ")}.`);
   }
-  docker("rm", "-f", id);
-  fallar("El contenedor de PostgreSQL para las métricas no quedó listo.");
-}
 
-const resultados = [];
-console.log(`[pruebas] PostgreSQL de pruebas: ${admin.host} · imagen para contenedores: ${IMAGEN_POSTGRES}`);
-for (const [archivo, variable, base] of SUITES_CON_BASE) {
-  console.log(`\n[pruebas] ${archivo}: preparando ${base} (migraciones del repositorio)…`);
-  prepararBase(base);
-  resultados.push(await ejecutarSuite(archivo, { [variable]: urlDe(base) }));
-}
+  // 3. PostgreSQL propio de la ejecución y una base por suite.
+  const usuario = "jjgym_pruebas";
+  const clave = randomUUID();
+  const principal = `jjgym-pruebas-${EJECUCION}`;
+  log(`levantando ${principal} (PostgreSQL desechable de esta ejecución)…`);
+  const { puerto } = await levantarPostgres(principal, usuario, clave, "postgres");
+  const admin = new URL(`postgresql://${usuario}:${clave}@127.0.0.1:${puerto}/postgres`);
+  log(`PostgreSQL de la ejecución en 127.0.0.1:${puerto}`);
 
-if (dockerDisponible()) {
+  const resultados = [];
+  for (const [archivo, variable, base] of SUITES_CON_BASE) {
+    log(`${archivo}: creando ${base} y aplicando las migraciones del repositorio…`);
+    const url = crearBase(admin, base);
+    resultados.push(await ejecutarSuite(archivo, { [variable]: url }));
+  }
+
   for (const archivo of SUITES_CON_CONTENEDOR) {
     const expansion = archivo.includes("expansion");
-    const nombre = `jjgym-metricas-expansion-${randomUUID().slice(0, 8)}`;
-    console.log(`\n[pruebas] ${archivo}: levantando un contenedor ${IMAGEN_POSTGRES} desechable…`);
-    const id = levantarContenedor(expansion
-      ? ["--name", nombre, "--label", `jjgym.expansion=${nombre}`]
-      : ["--label", "jjgym.purpose=metricas-integration"]);
-    try {
-      resultados.push(await ejecutarSuite(archivo, expansion ? { JJGYM_EXPANSION_CONTAINER: id } : { JJGYM_METRICAS_TEST_CONTAINER: id }));
-    } finally {
-      spawnSync("docker", ["rm", "-f", id]);
-    }
+    const nombre = expansion ? `jjgym-metricas-expansion-${EJECUCION}` : `jjgym-pruebas-${EJECUCION}-metricas`;
+    log(`${archivo}: levantando ${nombre}…`);
+    const { id } = await levantarPostgres(nombre, "metricas_test", "solo-pruebas-locales", "metricas_test",
+      expansion ? ["--label", `jjgym.expansion=${nombre}`] : ["--label", "jjgym.purpose=metricas-integration"]);
+    resultados.push(await ejecutarSuite(archivo, expansion ? { JJGYM_EXPANSION_CONTAINER: id } : { JJGYM_METRICAS_TEST_CONTAINER: id }));
   }
-} else if (exigirDocker) {
-  fallar("Docker no está disponible y PRUEBAS_EXIGIR_DOCKER=1: no se pueden ejecutar las suites de métricas.");
-} else {
-  for (const archivo of SUITES_CON_CONTENEDOR) resultados.push({ archivo, omitida: true });
+
+  // 4. Resumen estricto.
+  console.log(`\n[pruebas ${EJECUCION}] Resumen de integración (bases creadas: ${basesCreadas.join(", ")})`);
+  const problemas = [];
+  for (const r of resultados) {
+    const problema = problemaDe(r);
+    if (problema) problemas.push(`${r.archivo} (${problema})`);
+    console.log(`  ${problema ? "✖" : "✔"} ${r.archivo}: ${r.pasan}/${r.pruebas} pasan${problema ? ` — ${problema}` : ""}`);
+  }
+  const total = resultados.reduce((s, r) => s + r.pruebas, 0);
+  console.log(`  Total: ${resultados.reduce((s, r) => s + r.pasan, 0)}/${total} casos en ${resultados.length} de ${ESPERADAS.length} suites esperadas.`);
+  if (problemas.length) fallar(`Suites con problemas: ${problemas.join("; ")}`);
 }
 
-console.log("\n[pruebas] Resumen de integración");
-for (const r of resultados) {
-  console.log(r.omitida
-    ? `  ⚠ ${r.archivo}: OMITIDA (sin Docker; en la CI es obligatoria)`
-    : `  ${r.codigo === 0 && r.pruebas > 0 ? "✔" : "✖"} ${r.archivo}: ${r.pasan}/${r.pruebas} pasan${r.fallan ? `, ${r.fallan} fallan` : ""}${r.omitidas ? `, ${r.omitidas} omitidas` : ""}`);
+try {
+  await main();
+} catch (error) {
+  console.error(`\n[pruebas ${EJECUCION}] ${error instanceof FalloPruebas ? error.message : error?.stack ?? error}`);
+  process.exitCode = 1;
+} finally {
+  limpiar();
 }
-const ejecutadas = resultados.filter((r) => !r.omitida);
-const total = ejecutadas.reduce((s, r) => s + r.pruebas, 0);
-const fallidas = ejecutadas.filter((r) => r.codigo !== 0 || r.pruebas === 0);
-console.log(`  Total: ${ejecutadas.reduce((s, r) => s + r.pasan, 0)}/${total} pruebas en ${ejecutadas.length} suites${resultados.length > ejecutadas.length ? ` (${resultados.length - ejecutadas.length} omitidas)` : ""}.`);
-if (fallidas.length) fallar(`Fallaron: ${fallidas.map((r) => r.archivo).join(", ")}`);

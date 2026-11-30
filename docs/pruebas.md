@@ -34,25 +34,67 @@ npm test                   # src/**/*.test.mjs
 
 ## Integración (PostgreSQL)
 
-`npm run test:integration` necesita `PRUEBAS_PG_URL`: la URL de administración de un PostgreSQL **desechable en loopback**, con permiso para crear bases. El script se niega a usar cualquier otro host, así que nunca toca Neon.
+`npm run test:integration` solo necesita **Docker** con el daemon en marcha. No hay que preparar ninguna base ni definir variables.
 
 ```bash
-# Ejemplo con Docker (credenciales desechables)
-docker run -d --rm --name jjgym-pruebas-pg -e POSTGRES_USER=jjgym_ci -e POSTGRES_PASSWORD=ci-desechable-solo-pruebas -p 127.0.0.1:5432:5432 postgres:18
 cd backend
-PRUEBAS_PG_URL=postgresql://jjgym_ci:ci-desechable-solo-pruebas@127.0.0.1:5432/postgres npm run test:integration
+npm run test:integration
 ```
 
-En PowerShell: `$env:PRUEBAS_PG_URL = "postgresql://…"; npm run test:integration`.
+### Qué hace cada ejecución
 
-Qué hace `scripts/pruebas/integracion.mjs`:
+Lo hace `scripts/pruebas/integracion.mjs`:
 
-1. Para cada suite con base propia, borra y crea su base (`jjgym_session_test`, `jjgym_training_test`, `jjgym_nutrition_test`, `jjgym_imagenes_test`, `jjgym_invitaciones_test` y `jjgym_suscripciones_test`). La deja en zona GMT, como Neon, y aplica **todas las migraciones del repositorio** con `prisma migrate deploy`.
-2. Ejecuta cada suite por separado (`--test-concurrency=1`) con su variable `JJGYM_*_TEST_DATABASE`.
-3. Para `particular.postgres.integration.ts` y `particular.expansion.integration.ts`, levanta un contenedor `postgres:18` desechable con las etiquetas que exigen (ver `scripts/metricas/README.md`) y lo elimina al terminar. **Necesitan Docker:**
-   - Sin Docker, en local se omiten, y el resumen lo indica.
-   - Con `PRUEBAS_EXIGIR_DOCKER=1`, como en la CI, faltar Docker es un error.
-4. Imprime un resumen por suite. Termina con error si alguna falla o no ejecuta pruebas.
+1. **Genera un identificador de ejecución** (por ejemplo `mx3n7qap-e466a2d0`) y lo imprime en cada línea: `[pruebas <id>]`.
+2. **Comprueba las suites.** Los archivos `tests/*.integration.ts` deben coincidir exactamente con las 8 esperadas. Si falta una, o si hay una nueva que el lanzador no conoce, falla y la nombra antes de levantar nada.
+3. **Levanta su propio PostgreSQL desechable:** un contenedor `postgres:18` llamado `jjgym-pruebas-<id>`, publicado solo en `127.0.0.1` con un puerto aleatorio y credenciales aleatorias.
+4. **Crea dentro una base por suite**, con `CREATE DATABASE` y sin borrar nada antes: `jjgym_session_test`, `jjgym_training_test`, `jjgym_nutrition_test`, `jjgym_imagenes_test`, `jjgym_invitaciones_test` y `jjgym_suscripciones_test`. Las deja en zona GMT, como Neon, y les aplica **todas las migraciones del repositorio** con `prisma migrate deploy`.
+5. **Ejecuta cada suite por separado** (`--test-concurrency=1`) con su variable `JJGYM_*_TEST_DATABASE`.
+6. **Levanta un contenedor propio para cada suite de métricas** (`particular.postgres` y `particular.expansion`), con las etiquetas que exigen (ver `scripts/metricas/README.md`) y nombres con el `<id>`.
+7. **Imprime el resumen** y elimina sus contenedores.
+
+### Garantías de aislamiento
+
+- **Nunca se conecta a otro servidor.** Usa solo el PostgreSQL que crea, así que no toca Neon ni ningún PostgreSQL local existente. Una base preexistente con el mismo nombre (por ejemplo `jjgym_imagenes_test` en tu PostgreSQL local) se conserva intacta. `PRUEBAS_PG_URL` ya no se usa: si está definida, solo se muestra un aviso.
+- **Los nombres de base son únicos por ejecución.** Las suites validan su nombre fijo, pero cada nombre vive dentro del servidor exclusivo de la ejecución. Dos ejecuciones simultáneas usan contenedores y puertos distintos y no comparten nada.
+- **No borra nada al empezar.** Si una base ya existiera en su servidor, lo que no debería pasar porque el contenedor es nuevo, falla con un mensaje claro y no la modifica.
+- **Solo elimina lo suyo.** Lleva la lista de los contenedores que creó. Antes de eliminar uno, comprueba que su etiqueta `jjgym.pruebas.ejecucion` coincide con el `<id>`. Las bases desaparecen con su contenedor.
+
+Etiquetas de todos los contenedores de una ejecución:
+
+| Etiqueta | Valor |
+| --- | --- |
+| `jjgym.pruebas` | `integracion` |
+| `jjgym.pruebas.ejecucion` | `<id>` |
+
+Nombres: `jjgym-pruebas-<id>`, `jjgym-pruebas-<id>-metricas` y `jjgym-metricas-expansion-<id>`.
+
+### Comportamiento ante fallos
+
+| Situación | Resultado | Limpieza |
+| --- | --- | --- |
+| Todo pasa | Código 0 | Elimina sus contenedores |
+| Una suite falla, ejecuta cero casos u omite casos (`skip`, `todo` o cancelados) | Código 1. El resumen marca la suite con ✖ y el motivo; las demás suites se ejecutan igual | Elimina sus contenedores |
+| Falta una suite esperada, o hay una nueva sin registrar | Código 1 antes de levantar nada | Nada que limpiar |
+| Docker no está disponible | Código 1; nombra las 8 suites que no se ejecutaron | Nada que limpiar |
+| Falla la creación de una base o una migración | Código 1 con la salida de Prisma | Elimina sus contenedores |
+| Interrupción normal (Ctrl+C, `SIGTERM`, `SIGHUP`, cancelación de un job de Actions) | Detiene la suite en curso. Código 130, 143 o 129 | Elimina sus contenedores |
+| **Terminación forzada** (`kill -9`, «Finalizar tarea» o `Stop-Process -Force` en Windows, corte de energía, caída de Docker) | El proceso muere sin limpiar | **Pueden quedar** sus contenedores (hasta 3) con sus bases; ver abajo |
+
+**Restos de una terminación forzada.** Se identifican por etiqueta; ninguna ejecución borra los restos de otra:
+
+```bash
+# Contenedores de pruebas que siguen existiendo y la ejecución a la que pertenecen
+docker ps -a --filter label=jjgym.pruebas=integracion --format '{{.Names}}  {{.Label "jjgym.pruebas.ejecucion"}}  {{.Status}}'
+# Eliminar los de una ejecución concreta (el <id> aparece en su salida y en el nombre)
+docker rm -f -v $(docker ps -aq --filter label=jjgym.pruebas.ejecucion=<id>)
+```
+
+Antes de borrar todos los de `jjgym.pruebas=integracion`, comprueba que no haya otra ejecución en curso. En GitHub Actions el runner es efímero, así que no quedan restos entre jobs.
+
+### Modo de ejecución
+
+Hay **un solo modo**, el completo, y es igual en local y en la CI: las 8 suites y los 45 casos actuales son obligatorios. No existe un modo reducido. Sin Docker, el comando falla e indica qué suites quedaron sin ejecutar.
 
 Los servicios externos no se contactan:
 - **Wompi:** las suites usan un servidor HTTP local que lo simula y llaves `pub_test_…` ficticias.
@@ -65,7 +107,7 @@ Workflow «Pruebas». Corre en todo PR hacia `dev`, en cada push a `dev` y a man
 | Check | Qué ejecuta |
 | --- | --- |
 | `Backend · tipos y unitarias` | `npm ci`, `prisma generate`, `npm run typecheck`, `npm run test:unit` |
-| `Backend · integración (PostgreSQL)` | Servicio `postgres:18` temporal con credenciales desechables; espera a que acepte conexiones; `npm run test:integration` con `PRUEBAS_EXIGIR_DOCKER=1` |
+| `Backend · integración (PostgreSQL)` | `docker pull postgres:18` y `npm run test:integration`. El lanzador levanta su propio PostgreSQL desechable y exige las 8 suites (sin servicio compartido) |
 | `Frontend · unitarias` | `npm ci`, `npm test` |
 
 La CI solo migra sus bases temporales. Las migraciones de Neon las aplica su encargado. Los checks obligatorios de `dev` los configura el equipo después de verlos en verde.
