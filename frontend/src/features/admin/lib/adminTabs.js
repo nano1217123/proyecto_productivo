@@ -3,7 +3,8 @@ export const PESTANA_INICIAL = "clientes";
 export function pestanasAdmin({ esAdmin, esSuperAdmin }) {
   return [
     { id: "clientes", etiqueta: "Clientes" },
-    { id: "imagenes", etiqueta: "Imágenes de ejercicios" },
+    // Catálogo global compartido por todas las sedes: solo super_admin.
+    esSuperAdmin && { id: "imagenes", etiqueta: "Imágenes de ejercicios" },
     { id: "configuracion", etiqueta: "Información de sede" },
     esAdmin && { id: "suscripcion", etiqueta: "Suscripción" },
     esSuperAdmin && { id: "crear-admin", etiqueta: "Asignar administrador" },

@@ -73,7 +73,7 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const base = `http://127.0.0.1:${address.port}/api`;
 
-async function api(method: string, path: string, body?: unknown, rol: Rol | null = "admin") {
+async function api(method: string, path: string, body?: unknown, rol: Rol | null = "super_admin") {
   const user = rol ? cuentas[rol] : null;
   const response = await fetch(base + path, {
     method,
@@ -86,12 +86,12 @@ async function api(method: string, path: string, body?: unknown, rol: Rol | null
   assert.match(response.headers.get("content-type") ?? "", /application\/json/, `${method} ${path} responde JSON`);
   return { status: response.status, body: await response.json() };
 }
-async function esperar(method: string, path: string, status: number, body?: unknown, rol: Rol | null = "admin") {
+async function esperar(method: string, path: string, status: number, body?: unknown, rol: Rol | null = "super_admin") {
   const r = await api(method, path, body, rol);
   assert.equal(r.status, status, `${method} ${path} (${rol}): ${JSON.stringify(r.body)}`);
   return r.body;
 }
-const quitar = (id: bigint | string, imagenActual: unknown, rol: Rol | null = "admin") =>
+const quitar = (id: bigint | string, imagenActual: unknown, rol: Rol | null = "super_admin") =>
   api("DELETE", `/ejercicios/${id}/imagen`, imagenActual === undefined ? {} : { imagenActual }, rol);
 const imagenDe = async (id: bigint) => (await prisma.ejercicio.findUniqueOrThrow({ where: { id } })).imagenUrl;
 
@@ -129,10 +129,15 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   const historialAntes = (await prisma.entrenamiento.findUniqueOrThrow({ where: { id: sesionId } })).catalogoHistorico;
   assert.equal((historialAntes as Record<string, { imagen: string }>)[String(banca.id)].imagen, COMPARTIDA);
 
-  // Permisos: los mismos que para asignar.
+  // Permisos: el catálogo es global, así que solo super_admin sube, asigna o
+  // quita imágenes. El admin de una sede tampoco puede (afectaría a todas).
   assert.equal((await quitar(banca.id, COMPARTIDA, null)).status, 401);
-  for (const rol of ["cliente", "usuario_particular", "admin_gimnasio"] as const) {
-    assert.equal((await quitar(banca.id, COMPARTIDA, rol)).status, 403, rol);
+  assert.equal((await api("PATCH", `/ejercicios/${banca.id}/imagen`, { imagenUrl: REEMPLAZO }, null)).status, 401);
+  assert.equal((await api("POST", "/imagenes/subir", {}, null)).status, 401);
+  for (const rol of ["admin", "cliente", "usuario_particular", "admin_gimnasio"] as const) {
+    assert.equal((await quitar(banca.id, COMPARTIDA, rol)).status, 403, `quitar como ${rol}`);
+    assert.equal((await api("PATCH", `/ejercicios/${banca.id}/imagen`, { imagenUrl: REEMPLAZO }, rol)).status, 403, `asignar como ${rol}`);
+    assert.equal((await api("POST", "/imagenes/subir", {}, rol)).status, 403, `subir como ${rol}`);
   }
   assert.equal(await imagenDe(banca.id), COMPARTIDA, "un rechazo no cambia nada");
 
@@ -171,8 +176,8 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   assert.equal(repetida.body.imagenUrl, null);
   assert.match(repetida.body.message, /ya quitó/);
 
-  // Otro administrador reemplaza la imagen mientras se confirma.
-  await esperar("PATCH", `/ejercicios/${remo.id}/imagen`, 200, { imagenUrl: REEMPLAZO }, "admin");
+  // La imagen se reemplaza (desde otra pestaña o sesión) mientras se confirma.
+  await esperar("PATCH", `/ejercicios/${remo.id}/imagen`, 200, { imagenUrl: REEMPLAZO }, "super_admin");
   const conflicto = await quitar(remo.id, ORIGINAL, "super_admin");
   assert.equal(conflicto.status, 409);
   assert.equal(conflicto.body.imagenUrl, REEMPLAZO, "la respuesta trae la imagen vigente");
@@ -181,7 +186,7 @@ test("quitar la imagen de un ejercicio: permisos, concurrencia, imágenes compar
   assert.equal((await quitar(remo.id, REEMPLAZO, "super_admin")).status, 200, "super_admin puede quitarla");
 
   // Dos confirmaciones simultáneas: solo una quita la imagen.
-  const simultaneas = await Promise.all([quitar(aperturas.id, ROTA, "admin"), quitar(aperturas.id, ROTA, "super_admin")]);
+  const simultaneas = await Promise.all([quitar(aperturas.id, ROTA, "super_admin"), quitar(aperturas.id, ROTA, "super_admin")]);
   assert.deepEqual(simultaneas.map((r) => r.status).sort(), [200, 409]);
   assert.equal(await imagenDe(aperturas.id), null);
 
