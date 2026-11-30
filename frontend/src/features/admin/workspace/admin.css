@@ -230,3 +230,9 @@
 .super-shell [data-change="retained"] { background: var(--surface); color: var(--muted); }
 .super-shell [data-change="added"] { background: #18382c; color: #a3e7bd; }
 .super-shell [data-change="removed"] { background: #412222; color: #ffb0b0; }
+.super-metrics { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+@media (max-width: 580px) {
+  .super-client-table td:first-child { padding: 10px 0 6px; }
+  .super-client-table td { padding-inline: 0; }
+  .super-client-table td + td { margin-inline-end: 6px; }
+}

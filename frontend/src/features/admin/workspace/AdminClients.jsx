@@ -11,7 +11,9 @@ const url = "/dashboard?seccion=clientes";
 const pageSize = 10;
 const fullName = account => [account.nombres, account.apellidos].filter(Boolean).join(" ");
 
-function LinkClient({ slug, name, done, close }) {
+export function LinkClient({ slug: initialSlug, name, catalog, done, close }) {
+  const [slug, setSlug] = useState(initialSlug ?? "");
+  const destination = catalog ? catalog.nombreSede(slug) : name;
   const [account, setAccount] = useState(null);
   const action = useAction();
   let warning;
@@ -23,7 +25,7 @@ function LinkClient({ slug, name, done, close }) {
   }
 
   async function confirm() {
-    if (!account || warning) return;
+    if (!account || warning || !slug) return;
     const ok = await action.run(() => sedesApi.vincularCliente(slug, { usuarioId: account.idusuario, correo: account.correo }),
       "No se pudo vincular la cuenta. Verifica su estado e intenta de nuevo.");
     if (ok) done("Cliente vinculado correctamente.");
@@ -31,14 +33,26 @@ function LinkClient({ slug, name, done, close }) {
 
   return <Dialog title="Vincular cliente" close={close} busy={action.busy}>
     <div className="gym-stack-sm">
-      <p className="gym-card gym-card-accent"><small>Sede de destino</small><br /><strong>{name}</strong></p>
+      {!catalog && <p className="gym-card gym-card-accent"><small>Sede de destino</small><br /><strong>{destination}</strong></p>}
       <BuscarCuenta safeErrors onResultado={result => { setAccount(result); action.clear(); }} deshabilitado={action.busy} />
-      {account && <VistaCuenta cuenta={account} ocultarSedes />}
+      {account && <VistaCuenta cuenta={account} ocultarSedes={!catalog} nombreSede={catalog?.nombreSede} />}
+      {catalog && <>
+        <label className="gym-field">Sede de destino<select value={slug} disabled={action.busy} onChange={event => {
+          setSlug(event.target.value);
+          action.clear();
+        }}>
+          <option value="">Selecciona una sede</option>
+          {catalog.sedes.map(site => <option key={site.slug} value={site.slug}>{site.nombre}</option>)}
+        </select></label>
+        {account && slug && !warning && <p className="gym-card gym-card-accent">
+          {account.correo} quedará vinculada como cliente de {destination}.
+        </p>}
+      </>}
       {warning && <p role="status" className="gym-error">{warning}</p>}
       {action.error && <p role="alert" className="gym-error">{action.error}</p>}
       <div className="gym-actions">
         <button type="button" className="gym-button" onClick={close} disabled={action.busy}>Cancelar</button>
-        <button type="button" className="gym-button gym-primary" onClick={confirm} disabled={!account || !!warning || action.busy} aria-busy={action.busy}>Confirmar vinculación</button>
+        <button type="button" className="gym-button gym-primary" onClick={confirm} disabled={!account || !slug || !!warning || action.busy} aria-busy={action.busy}>Confirmar vinculación</button>
       </div>
     </div>
   </Dialog>;

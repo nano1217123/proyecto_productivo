@@ -11,6 +11,7 @@ import AdminClients from "./AdminClients";
 import AdminHome from "./AdminHome";
 import { Feedback, PageHeading } from "./AdminUI";
 import AdminShell from "./AdminShell";
+import SuperClients from "./SuperClients";
 import SuperAdministrators from "./SuperAdministrators";
 import SuperHome, { SuperProfile } from "./SuperHome";
 
@@ -19,6 +20,10 @@ function renderWorkspace(context, children) {
     if (context.path === "/dashboard" && context.section === "") return <SuperHome {...context} />;
     if (context.path === "/dashboard" && context.section === "crear-admin") {
       return <SuperAdministrators catalog={context.catalog} assigning={context.params.get("accion") === "asignar"} />;
+    }
+    if (context.path === "/dashboard" && context.section === "clientes") {
+      const site = context.params.get("sede");
+      return <SuperClients key={site ?? ""} catalog={context.catalog} initialSite={site} />;
     }
     if (context.path === "/dashboard" && context.section === "perfil") return <SuperProfile {...context} />;
     if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages global />;
