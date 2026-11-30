@@ -192,3 +192,26 @@
 .gym-shell .gym-payment-status[data-payment-tone="exito"] { background: rgba(38,112,69,.18); color: #75dfa2; }
 .gym-shell .gym-payment-status[data-payment-tone="pendiente"] { background: rgba(120,86,20,.2); color: #ffcf70; }
 .gym-shell .gym-payment-status[data-payment-tone="error"], .gym-shell .gym-payment-result-content > [role="alert"] { background: rgba(120,42,42,.18); color: #ff9898; }
+
+.super-shell {
+  --gym-card: color-mix(in srgb, var(--surface) 65%, var(--background));
+  --gym-border: color-mix(in srgb, var(--line) 84%, var(--muted));
+  accent-color: var(--green);
+}
+.super-shell .gym-account > div { display: grid; gap: 6px; }
+.super-shell .gym-account > div > a { margin-top: 8px; }
+.super-shell .gym-pill { gap: 5px; }
+.super-shell .gym-pill .home-icon { width: 16px; height: 16px; }
+.super-hero, .super-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.super-shortcut { justify-content: start; color: var(--ink); text-decoration: none; }
+.super-shortcut > .home-icon { margin-left: auto; color: var(--lime); }
+.super-icon { display: grid; place-items: center; width: 42px; height: 42px; flex: 0 0 auto; background: var(--green-soft); color: var(--lime); border: 1px solid var(--gym-border); border-radius: 12px; }
+.super-hero .super-icon { width: clamp(46px, 8vw, 80px); height: auto; aspect-ratio: 1; }
+.super-hero .super-icon .home-icon { width: 55%; height: 55%; }
+.super-shell .gym-top-actions > .gym-site-label { display: inline-flex; }
+@media (max-width: 520px) {
+  .super-shell .gym-account summary > span + span { display: inline; font-size: 13px; }
+  .super-shell .gym-topbar { gap: 4px; }
+  .super-shell .gym-top-actions { gap: 5px; }
+  .super-shell .gym-site-label .gym-pill { font-size: 12px; white-space: nowrap; }
+}

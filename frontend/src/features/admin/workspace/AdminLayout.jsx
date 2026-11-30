@@ -11,8 +11,15 @@ import AdminClients from "./AdminClients";
 import AdminHome from "./AdminHome";
 import { Feedback, PageHeading } from "./AdminUI";
 import AdminShell from "./AdminShell";
+import SuperHome, { SuperProfile } from "./SuperHome";
 
 function renderWorkspace(context, children) {
+  if (context.global) {
+    if (context.path === "/dashboard" && context.section === "") return <SuperHome {...context} />;
+    if (context.path === "/dashboard" && context.section === "perfil") return <SuperProfile {...context} />;
+    if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages global />;
+    return children;
+  }
   if (context.path === "/dashboard" && context.section === "") {
     return context.slug ? <AdminHome key={context.slug} {...context} /> : <main>
       <PageHeading title={`Hola, ${context.person.split(" ")[0]}`} description="Panel de administración de gimnasio." />

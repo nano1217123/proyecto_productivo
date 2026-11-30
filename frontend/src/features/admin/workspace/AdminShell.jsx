@@ -8,7 +8,7 @@ import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 import DashboardNavigation from "@/src/features/dashboard/views/DashboardNavigation";
 import { useSedes } from "@/src/features/sedes/hooks/useSedes";
 import { claveSedeAdmin, leerSedeAdmin } from "../hooks/useAdminDashboard";
-import { Feedback, closeDetailsOnEscape } from "./AdminUI";
+import { Feedback, closeDetailsOnEscape, initials } from "./AdminUI";
 
 const base = "/dashboard";
 const groups = [
@@ -24,14 +24,27 @@ const groups = [
   ]],
   ["Cuenta", [["suscripcion", "Suscripción y pagos", "card", base + "?seccion=suscripcion"]]],
 ];
-const modules = groups.flatMap(([, items]) => items);
+export const globalGroups = [
+  ["General", [["", "Inicio", "house", base]]],
+  ["Administración", [
+    ["crear-admin", "Administradores", "shield", base + "?seccion=crear-admin"],
+    ["clientes", "Clientes por sede", "people", base + "?seccion=clientes"],
+    ["resenas", "Reseñas y moderación", "reviews", base + "/resenas"],
+    ["reportes", "Reportes", "trend", base + "/reportes"],
+  ]],
+  ["Plataforma", [["imagenes", "Catálogo de ejercicios", "training", base + "?seccion=imagenes"]]],
+  ["Cuenta", [["perfil", "Perfil", "person", base + "?seccion=perfil"]]],
+];
 
 function GymShell({ profile, children }) {
+  const global = profile.tipo_usuario === "super_admin";
+  const navigationGroups = global ? globalGroups : groups;
+  const modules = navigationGroups.flatMap(([, items]) => items);
   const path = usePathname();
   const params = useSearchParams();
   const { logout } = useAuth();
   const catalog = useSedes();
-  const allowed = profile.sedes_administradas ?? [];
+  const allowed = global ? [] : profile.sedes_administradas ?? [];
   const storageKey = claveSedeAdmin(profile);
   const [selected, setSelected] = useState(null);
   const [ready, setReady] = useState(false);
@@ -46,6 +59,7 @@ function GymShell({ profile, children }) {
   const person = [profile.nombres, profile.apellidos].filter(Boolean).join(" ") || "Administrador";
 
   useEffect(() => {
+    if (global) return;
     const initial = [requested, leerSedeAdmin(storageKey), allowed[0]].find(value => allowed.includes(value));
     setSelected(initial);
     if (initial) {
@@ -54,15 +68,15 @@ function GymShell({ profile, children }) {
     setReady(true);
     // The persistent layout owns the selection after initial entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey]);
+  }, [storageKey, global]);
 
   useEffect(() => {
     if (path !== base) return;
-    const title = current?.[0] ? `${current[1]} | J&J GYM` : "Panel administrativo | J&J GYM";
+    const title = current?.[0] ? `${current[1]} | J&J GYM` : global ? "Superadministración | J&J GYM" : "Panel administrativo | J&J GYM";
     const previous = document.title;
     document.title = title;
     return () => { if (document.title === title) document.title = previous; };
-  }, [path, current]);
+  }, [path, current, global]);
 
   function choose(value) {
     if (!allowed.includes(value) || value === slug) return;
@@ -83,7 +97,7 @@ function GymShell({ profile, children }) {
   }
 
   function navigation() {
-    return <nav aria-label="Administración de gimnasio">{groups.map(([label, items]) =>
+    return <nav aria-label={global ? "Superadministración" : "Administración de gimnasio"}>{navigationGroups.map(([label, items]) =>
       <div className="gym-nav-group" key={label}>
         <p>{label}</p>
         {items.map(([id, title, icon, href]) => <Link key={id} href={href}
@@ -105,13 +119,14 @@ function GymShell({ profile, children }) {
   </button>;
   const exitError = logoutState === "error" && <p role="alert">No se pudo cerrar la sesión.</p>;
 
-  return <div className="gym-shell">
+  const role = global ? "Superadministrador" : "Administración de gimnasio";
+  return <div className={global ? "gym-shell super-shell" : "gym-shell"}>
     <a href="#gym-content" className="gym-skip">Ir al contenido</a>
     <aside className="gym-sidebar">
       <Link href={base} className="gym-brand"><img src="/landing/icon.svg" alt="" width="32" height="32" /> J&amp;J GYM</Link>
-      <div className="gym-site"><HomeIcon name="house" /><div><small>Sede activa</small>{picker || <strong>{name || "Sin sede asignada"}</strong>}</div></div>
+      <div className="gym-site"><HomeIcon name={global ? "globe" : "house"} /><div><small>{global ? "Control global" : "Sede activa"}</small>{picker || <strong>{global ? role : name || "Sin sede asignada"}</strong>}</div></div>
       {navigation()}
-      <div className="gym-side-account"><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
+      <div className="gym-side-account"><strong>{person}</strong><small>{role}</small>{exit}{exitError}</div>
     </aside>
     <div className="gym-body">
       <header className="gym-topbar">
@@ -122,15 +137,15 @@ function GymShell({ profile, children }) {
         <strong className="gym-module">{current?.[1] ?? "Panel"}</strong>
         <div className="gym-top-actions">
           {picker && <div className="gym-mobile-picker">{picker}</div>}
-          <span className={picker ? "gym-site-label gym-desktop-site" : "gym-site-label"}>{name || "Sin sede asignada"}</span>
+          <span className={picker ? "gym-site-label gym-desktop-site" : "gym-site-label"}>{global ? <span className="gym-pill">Alcance global</span> : name || "Sin sede asignada"}</span>
           <details className="gym-account" onKeyDown={closeDetailsOnEscape}>
-            <summary aria-label={`Cuenta de ${person}`}><span className="gym-avatar">{person[0].toUpperCase()}</span><span>{person}</span></summary>
-            <div><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
+            <summary aria-label={`Cuenta de ${person}`}><span className="gym-avatar">{initials(person)}</span><span>{global ? role : person}</span></summary>
+            <div><strong>{person}</strong><small>{role}</small>{global && <Link className="gym-button" href={base + "?seccion=perfil"} onClick={event => { event.currentTarget.closest("details").open = false; }}>Perfil</Link>}{exit}{exitError}</div>
           </details>
         </div>
       </header>
       <div id="gym-content" tabIndex={-1} className="gym-content">
-        {ready ? children({ slug, name, person, catalog, section, path, params }) : <Feedback loading />}
+        {(global || ready) ? children({ slug, name, person, catalog, section, path, params, global, profile }) : <Feedback loading />}
       </div>
     </div>
   </div>;
@@ -138,7 +153,7 @@ function GymShell({ profile, children }) {
 
 export default function AdminShell({ children, workspace }) {
   const { profile } = useAuth();
-  if (profile?.tipo_usuario === "admin") {
+  if (["admin", "super_admin"].includes(profile?.tipo_usuario)) {
     return <GymShell key={profile.idusuario} profile={profile}>
       {context => workspace(context, children)}
     </GymShell>;

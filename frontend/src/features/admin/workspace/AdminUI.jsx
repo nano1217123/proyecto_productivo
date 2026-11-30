@@ -3,9 +3,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 
-export function PageHeading({ title, description, site, actions }) {
+export function PageHeading({ title, description, site, actions, eyebrow }) {
   return <header className="gym-page-heading">
-    <div>{site && <p className="gym-eyebrow"><HomeIcon name="house" />{site}</p>}<h1 tabIndex={-1}>{title}</h1><p>{description}</p></div>
+    <div>{eyebrow && <p className="gym-eyebrow">{eyebrow}</p>}{site && <p className="gym-eyebrow"><HomeIcon name="house" />{site}</p>}<h1 tabIndex={-1}>{title}</h1><p>{description}</p></div>
     {actions && <div className="gym-actions">{actions}</div>}
   </header>;
 }

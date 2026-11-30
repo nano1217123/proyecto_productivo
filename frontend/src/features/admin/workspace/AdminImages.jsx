@@ -9,7 +9,7 @@ import { Dialog, Feedback, PageHeading, Pagination } from "./AdminUI";
 
 const pageSize = 18;
 
-export default function AdminImages() {
+export default function AdminImages({ global = false }) {
   const state = useImageAssignment();
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("");
@@ -69,7 +69,7 @@ export default function AdminImages() {
   }
 
   return <main>
-    <PageHeading title="Imágenes de ejercicios" description="Gestiona las imágenes del catálogo compartido por todas las sedes." />
+    <PageHeading title={global ? "Catálogo de ejercicios" : "Imágenes de ejercicios"} actions={global && <span className="gym-pill">Catálogo global</span>} description="Gestiona las imágenes del catálogo compartido por todas las sedes." />
     <div className="gym-stack">
       {state.fase === "exito" && <p role="status" className="gym-success">Imagen actualizada correctamente.</p>}
       {state.quitar.fase === "exito" && <p role="status" className="gym-success">Imagen retirada del catálogo.</p>}
