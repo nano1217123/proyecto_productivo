@@ -41,7 +41,7 @@ export default function BuscarCuenta({ correoInicial = "", onResultado, deshabil
       onResultado(await sedesApi.buscarCuenta(valor));
     } catch (err) {
       setError(!safeErrors ? err.message : err.status === 404 ? "No encontramos una cuenta con ese correo." :
-        err.status === 403 ? "Tu cuenta no tiene permiso para buscar clientes." : "No se pudo buscar la cuenta. Intenta de nuevo.");
+        err.status === 403 ? "Tu cuenta no tiene permiso para buscar cuentas." : "No se pudo buscar la cuenta. Intenta de nuevo.");
     } finally {
       lock.current = false;
       setBuscando(false);

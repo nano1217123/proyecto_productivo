@@ -215,3 +215,18 @@
   .super-shell .gym-top-actions { gap: 5px; }
   .super-shell .gym-site-label .gym-pill { font-size: 12px; white-space: nowrap; }
 }
+.super-workflow { max-width: 820px; }
+.super-flow-actions { justify-content: flex-end; }
+.super-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.super-steps li { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 700; border-bottom: 2px solid var(--gym-border); padding: 6px 0 10px; }
+.super-steps span { border-radius: 50%; min-width: 24px; text-align: center; background: var(--surface); }
+.super-steps [aria-current] { border-color: var(--green); color: var(--lime); }
+.super-steps [aria-current] span { background: var(--green-soft); }
+.super-options { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.super-option { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; }
+.super-option input { width: 17px; height: 17px; flex-shrink: 0; }
+.super-option small { display: block; color: var(--muted); }
+.super-option:has(input:checked) { background: var(--green-soft); border-color: var(--green); }
+.super-shell [data-change="retained"] { background: var(--surface); color: var(--muted); }
+.super-shell [data-change="added"] { background: #18382c; color: #a3e7bd; }
+.super-shell [data-change="removed"] { background: #412222; color: #ffb0b0; }
