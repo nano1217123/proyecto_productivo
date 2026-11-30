@@ -731,3 +731,70 @@ test("consultar el último pago: sin transacción no cambia nada; cuando Wompi l
   assert.equal(await prisma.suscripcionSedePeriodo.count({ where: { pago: { referencia: ref } } }), 1);
   assert.equal(await prisma.pagoIntento.count(), intentos, "consultar no crea pagos");
 });
+
+test("registro de pagos y vigencias (solo super_admin): quién pagó, «Prueba» para Sandbox y exportaciones auditadas", async () => {
+  const registro = (cuenta: Cuenta | null, query = "") => api("GET", `/reportes/pagos/registro${query}`, cuenta);
+  // Solo super_admin.
+  for (const cuenta of ["adminB", "particular", "cliente"] as const) {
+    await esperar(403, registro(cuenta), `registro como ${cuenta}`);
+    await esperar(403, api("GET", "/reportes/pagos/vigencias", cuenta), `vigencias como ${cuenta}`);
+  }
+  await esperar(401, registro(null), "sin sesión");
+  await esperar(400, registro("superAdmin", "?gym=sede-inexistente"), "sede inválida");
+  await esperar(400, registro("superAdmin", "?desde=2026-12-31&hasta=2026-01-01"), "fechas en desorden");
+
+  const intentosAntes = await prisma.pagoIntento.count();
+  const todo = await esperar(200, registro("superAdmin"), "registro completo");
+  assert.equal(todo.total, await prisma.pagoIntento.count({ where: { plan: "suscripcion_sede" } }));
+  assert.ok(todo.pagos.length <= 20 && todo.paginas === Math.max(1, Math.ceil(todo.total / 20)));
+
+  // El último pago aprobado del admin de Belén: quién pagó, «Prueba» y la vigencia concedida.
+  const aprobadoB = await prisma.pagoIntento.findFirstOrThrow({ where: { gymSlug: SEDE_B, estado: "APROBADO", usuarioId: cuentas.adminB, proveedor: "wompi" }, orderBy: { creadoEn: "desc" } });
+  const deB = await esperar(200, registro("superAdmin", `?gym=${SEDE_B}&estado=APROBADO`), "registro filtrado");
+  assert.ok(deB.pagos.every((p: { gym_slug: string; estado: string }) => p.gym_slug === SEDE_B && p.estado === "APROBADO"));
+  const fila = deB.pagos.find((p: { referencia: string }) => p.referencia === aprobadoB.referencia);
+  assert.ok(fila, "el pago del admin aparece en el registro");
+  assert.deepEqual([fila.sede, fila.tipo, fila.prueba, fila.monto_en_centavos, fila.moneda, fila.pagador.correo, fila.pagador.rol, fila.pagador.nombre],
+    ["Fit Lab Belén", "Prueba", true, MONTO_SEDE, "COP", `${cuentas.adminB}@example.test`, "admin", "Prueba adminB"]);
+  assert.ok(fila.periodo && fila.periodo.hasta, "muestra la vigencia que concedió");
+  assert.equal("wompi_transaccion_id" in fila, false);
+  // Los simulados se distinguen.
+  const simulado = await prisma.pagoIntento.findFirst({ where: { proveedor: "simulacion" } });
+  if (simulado) {
+    const deL = await esperar(200, registro("superAdmin", `?gym=${simulado.gymSlug}`), "registro con simulados");
+    const filaSim = deL.pagos.find((p: { referencia: string }) => p.referencia === simulado.referencia);
+    if (filaSim) assert.equal(filaSim.tipo, "Simulado");
+  }
+
+  // Vigencias por sede.
+  const { sedes } = await esperar(200, api("GET", "/reportes/pagos/vigencias", "superAdmin"), "vigencias");
+  assert.deepEqual(sedes.map((s: { gym_slug: string }) => s.gym_slug), [SEDE_P, SEDE_L, SEDE_B]);
+  const b = sedes.find((s: { gym_slug: string }) => s.gym_slug === SEDE_B);
+  assert.equal(iso(b.vigente_hasta), iso(await vigencia(SEDE_B)));
+  assert.equal(b.estado, "activa");
+  assert.equal(typeof b.dias_restantes, "number");
+  assert.ok(b.ultimo_pago && b.ultimo_pago.gym_slug === SEDE_B && b.ultimo_pago.pagador.rol === "admin");
+
+  // Exportaciones auditadas (tipo «pagos»).
+  const auditoria = () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM auditoria_reportes WHERE tipo_reporte = 'pagos' AND evento = 'archivo_generado'`;
+  const antes = Number((await auditoria())[0].n);
+  const csv = await fetch(`${base}/reportes/pagos/registro.csv?gym=${SEDE_B}`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.superAdmin, email: "x@example.test" })}` } });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-type") ?? "", /^text\/csv/);
+  const bytes = Buffer.from(await csv.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "CSV con BOM UTF-8");
+  const texto = bytes.subarray(3).toString("utf8");
+  assert.match(texto, /^fecha_utc,sede,pagador,correo_pagador,rol_pagador,valor_cop,moneda,estado,tipo,referencia,vigencia_concedida_hasta_utc\r\n/);
+  assert.match(texto, new RegExp(`"${aprobadoB.referencia}"`));
+  assert.match(texto, /"Prueba"/);
+  const pdf = await fetch(`${base}/reportes/pagos/registro.pdf`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.superAdmin, email: "x@example.test" })}` } });
+  assert.equal(pdf.status, 200);
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(Number((await auditoria())[0].n), antes + 2, "cada exportación queda auditada");
+  const exportAdmin = await fetch(`${base}/reportes/pagos/registro.csv`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.adminB, email: "x@example.test" })}` } });
+  assert.equal(exportAdmin.status, 403);
+
+  // Consultar el registro no crea ni concilia pagos.
+  assert.equal(await prisma.pagoIntento.count(), intentosAntes);
+});

@@ -3,7 +3,7 @@ import { prisma } from "../lib/prisma.js";
 export type IdentidadReporte = {
   solicitudId: string;
   actorId: string;
-  tipo: "resenas" | "progreso" | "rutinas" | "ejercicios" | "membresias";
+  tipo: "resenas" | "progreso" | "rutinas" | "ejercicios" | "membresias" | "pagos";
   formato: "csv" | "pdf";
 };
 export type AlcanceReporte = { tipo: "personal" | "consolidado"; sede?: never } | { tipo: "sede"; sede: string };

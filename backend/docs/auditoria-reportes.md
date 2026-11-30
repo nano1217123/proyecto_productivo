@@ -1,7 +1,8 @@
 # DAT-15 · Auditoría de reportes
 
-La auditoría cubre los 14 endpoints CSV y PDF de reseñas, progreso, rutinas,
-ejercicios y membresías. Se inicia después de autenticar al actor y antes de
+La auditoría cubre los 16 endpoints CSV y PDF de reseñas, progreso, rutinas,
+ejercicios, membresías y el registro de pagos de sedes (tipo `pagos`, desde la
+migración `20261204120000_auditoria_reportes_pagos`). Se inicia después de autenticar al actor y antes de
 validar cuota, rol y filtros. Los rechazos de solicitudes anónimas no tienen
 actor verificable y quedan fuera de esta tabla.
 

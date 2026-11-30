@@ -114,3 +114,42 @@ test("Membresías del super_admin es de solo lectura: sin pagar, simular ni cons
   perfil = { tipo_usuario: "cliente" };
   assert.match(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Tipo de reporte personal/);
 });
+
+const registroMod = await import("./RegistroPagos.jsx");
+const RegistroPagos = registroMod.default.default ?? registroMod.default;
+const { estadoVigencia } = registroMod.default?.estadoVigencia ? registroMod.default : registroMod;
+const pagador = { nombre: "Ana Admin", correo: "admin.demo@example.com", rol: "admin" };
+const pagoAprobado = { referencia: "jjgym-ref-9", creado_en: "2026-11-29T18:06:00.000Z", gym_slug: "fit-belen", sede: "Fit Lab Belén", estado: "APROBADO",
+  tipo: "Prueba", prueba: true, monto_en_centavos: 60000000, moneda: "COP", pagador, periodo: { tipo: "activacion", desde: "2026-11-29T23:07:16.117Z", hasta: "2026-12-29T23:07:16.117Z" } };
+const iniciales = {
+  vigencias: { sedes: [
+    { gym_slug: "jj-poblado", sede: "JJ GYM El Poblado", estado: "vencida", por_vencer: false, vigente_hasta: "2026-10-01T00:00:00.000Z", dias_restantes: -59, ultimo_pago: null },
+    { gym_slug: "fit-belen", sede: "Fit Lab Belén", estado: "activa", por_vencer: false, vigente_hasta: "2026-12-29T23:07:16.117Z", dias_restantes: 30, ultimo_pago: pagoAprobado },
+    { gym_slug: "power-laureles", sede: "Power Laureles", estado: "sin_suscripcion", por_vencer: false, vigente_hasta: null, dias_restantes: null, ultimo_pago: null },
+  ] },
+  registro: { pagos: [pagoAprobado], total: 1, pagina: 1, paginas: 1 },
+};
+
+test("el super_admin ve en Membresías las vigencias y el registro de pagos, sin acciones de pago", () => {
+  const vista = renderToStaticMarkup(React.createElement(RegistroPagos, { iniciales }));
+  assert.match(vista, /Pagos y vigencias de las sedes/);
+  assert.match(vista, /Solo lectura\. Los administradores pagan y consultan sus sedes desde Inicio → Suscripción/);
+  assert.match(vista, /<td[^>]*>Fit Lab Belén<\/td><td[^>]*><span[^>]*>Activa<\/span><\/td><td[^>]*>29 de diciembre de 2026[^<]*<\/td><td[^>]*>30 d<\/td>/);
+  assert.match(vista, /<td[^>]*>JJ GYM El Poblado<\/td><td[^>]*><span[^>]*>Vencida<\/span>[\s\S]*Hace 59 d/);
+  assert.match(vista, /Power Laureles<\/td><td[^>]*><span[^>]*>Sin suscripción<\/span>[\s\S]*Sin pagos/);
+  assert.match(vista, /Ana Admin<\/span><span[^>]*>admin\.demo@example\.com · admin/, "identifica quién pagó");
+  assert.match(vista, />Prueba<\/span>/, "marca los pagos de Sandbox");
+  assert.match(vista, /\$\s600\.000 COP/);
+  assert.match(vista, /jjgym-ref-9/);
+  assert.match(vista, /Exportar registro CSV[\s\S]*Exportar registro PDF/);
+  assert.doesNotMatch(vista, /Pagar con Wompi|Consultar último pago|Renovar|Simular/);
+  assert.deepEqual(estadoVigencia({ estado: "activa", por_vencer: true }), ["Por vencer", "aviso"]);
+});
+
+test("el registro aparece en Membresías solo para el super_admin", () => {
+  perfil = { tipo_usuario: "super_admin" };
+  assert.match(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Pagos y vigencias de las sedes/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "resenas" })), /Pagos y vigencias/);
+  perfil = { tipo_usuario: "admin", sedes_administradas: ["propia"] };
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Pagos y vigencias|Registro de pagos/);
+});
