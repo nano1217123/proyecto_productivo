@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import AdminImages from "./AdminImages";
 import AdminReports from "./AdminReports";
 import AdminSite from "./AdminSite";
 import AdminReviews from "./AdminReviews";
@@ -32,6 +33,7 @@ function renderWorkspace(context, children) {
     return context.slug ? <AdminSite key={context.slug} {...context} /> :
       <main><PageHeading title="Mi sede" description="Consulta la información de tu gimnasio." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }
+  if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages />;
   return children;
 }
 

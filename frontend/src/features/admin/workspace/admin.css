@@ -137,3 +137,11 @@
 .gym-site-data { margin: 0; }
 .gym-site-data dt { color: var(--muted); }
 .gym-site-data dd { margin: 0; font-weight: 700; }
+.gym-image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 14px; }
+.gym-exercise { overflow: hidden; padding: 0; }
+.gym-exercise > div { padding: 14px; }
+.gym-exercise h2 { font-size: 20px; }
+.gym-exercise .gym-pill { justify-self: start; }
+.gym-exercise-photo { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--gym-field); }
+.gym-dialog figure { margin: 0; }
+.gym-dialog figure img { border-radius: 8px; max-height: 175px; }
