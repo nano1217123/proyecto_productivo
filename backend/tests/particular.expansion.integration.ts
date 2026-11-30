@@ -112,8 +112,14 @@ async function comprobarContrato(usuarioId: string) {
 test('reproduce todo el historial y conserva el contrato anterior con Prisma regenerado', async () => {
   const nombres = readdirSync(migrations, { withFileTypes: true })
     .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-  assert.equal(nombres.at(-1), expansion);
-  for (const name of nombres.slice(0, -1)) {
+  // La base temporal reproduce el historial en orden hasta la expansión, inclusive.
+  // Las migraciones posteriores del repositorio no forman parte de este ensayo.
+  const objetivo = nombres.indexOf(expansion);
+  assert.ok(objetivo >= 0,
+    `Falta la migración ${expansion} en prisma/migrations: no se puede preparar la base del ensayo de la expansión.`);
+  const historial = nombres.slice(0, objetivo + 1);
+  assert.equal(historial.at(-1), expansion);
+  for (const name of historial.slice(0, -1)) {
     try {
       migrar(name);
     } catch (error) {

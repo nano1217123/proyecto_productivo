@@ -1,0 +1,94 @@
+# Pruebas reproducibles de JJ GYM (ENTG-06). Los mismos comandos corren en
+# local: ver docs/pruebas.md.
+# Sin filtros por ruta: los tres checks se ejecutan en todo PR hacia dev, así
+# que pueden marcarse como obligatorios sin quedar pendientes.
+name: Pruebas
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Node 24 LTS: las suites usan mock.module (--experimental-test-module-mocks)
+  # y patrones glob en node --test.
+  NODE_VERSION: "24"
+
+jobs:
+  backend:
+    name: Backend · tipos y unitarias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Generar el cliente de Prisma
+        run: npx prisma generate --config prisma7.config.ts
+      - name: Comprobar tipos
+        run: npm run typecheck
+      - name: Pruebas unitarias
+        run: npm run test:unit
+
+  backend-integracion:
+    name: Backend · integración (PostgreSQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    # Sin servicio compartido: scripts/pruebas/integracion.mjs levanta su
+    # propio PostgreSQL desechable (Docker) para esta ejecución, con puerto y
+    # credenciales aleatorios, y lo elimina al terminar. La CI nunca se
+    # conecta a Neon.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Generar el cliente de Prisma
+        run: npx prisma generate --config prisma7.config.ts
+      - name: Descargar la imagen de PostgreSQL
+        run: docker pull postgres:18
+      - name: Pruebas de integración (8 suites obligatorias, solo bases desechables)
+        run: npm run test:integration
+
+  frontend:
+    name: Frontend · unitarias
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias (lockfile)
+        run: npm ci
+      - name: Pruebas unitarias (JSX y alias @/ con tsconfig.test.json)
+        run: npm test
