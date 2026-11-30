@@ -4847,14 +4847,18 @@ En producción, backend `npm run build` y `npm start`; frontend `npm run build` 
 
 **Verificado por ejecución.** `npm --prefix backend run typecheck` terminó correctamente. Las 87 pruebas de backend seleccionadas pasaron tras habilitar escucha en loopback. Los 14 archivos de prueba de frontend seleccionados pasaron con tsx, configuración de alias y mocks experimentales. Los intentos iniciales sin esos ajustes fallaron al cargar JSX/mocks o al abrir loopback, antes de verificar los flujos afectados.
 
+Comandos reproducibles (los mismos de la CI en GitHub Actions; detalle, versiones y requisitos en [docs/pruebas.md](docs/pruebas.md)):
+
 ```bash
 # Desde backend
-node --import tsx --experimental-test-module-mocks --test tests/*.test.ts
+npm ci && npx prisma generate --config prisma7.config.ts
+npm run typecheck && npm run test:unit
+PRUEBAS_PG_URL=postgresql://usuario:clave@127.0.0.1:5432/postgres npm run test:integration   # PostgreSQL desechable en loopback
 ```
 
 ```bash
-# Desde la raíz, con dependencias de ambos paquetes ya instaladas
-TSX_TSCONFIG_PATH=frontend/jsconfig.json node --import ./backend/node_modules/tsx/dist/loader.mjs --experimental-test-module-mocks --test $(git ls-files 'frontend/*.test.mjs')
+# Desde frontend
+npm ci && npm test
 ```
 
 No se ejecutaron pruebas PostgreSQL de integración, llamadas reales a proveedores ni pruebas de navegador en esta revisión. No se localizaron Chromium, Google Chrome ni ChromeDriver en el PATH. Las capturas históricas están enlazadas en [landing pública](docs/landing-publica.md#capturas) y las métricas de esa entrega tienen su propio contexto. Los valores visuales de este README se derivan del código. No se obtuvo cobertura ni se midieron carga, latencia, disponibilidad o conformidad de accesibilidad.
