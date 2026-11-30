@@ -14,12 +14,13 @@ const etiquetas = {
 };
 const fecha = valor => new Date(valor).toLocaleString("es-CO");
 
-export default function ColaModeracion({ global, gymSlug, actualizarResenas }) {
+export default function ColaModeracion({ global, gymSlug, actualizarResenas, integrada }) {
   const [vista, setVista] = useState("denuncias");
   const [pagina, setPagina] = useState(1);
   const [version, setVersion] = useState(0);
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
+  const [disponibilidad, setDisponibilidad] = useState(null);
   const [mensaje, setMensaje] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const actual = useRef(null);
@@ -31,11 +32,15 @@ export default function ColaModeracion({ global, gymSlug, actualizarResenas }) {
     setDatos(null);
     setError("");
     reviewsApi.getModerationPage(vista, pagina, gymSlug).then(
-      resultado => { if (actual.current === solicitud) setDatos(resultado); },
-      () => { if (actual.current === solicitud) setError("No se pudo cargar la cola de moderación."); },
+      resultado => { if (actual.current === solicitud) { setDatos(resultado); setDisponibilidad(true); } },
+      err => {
+        if (actual.current !== solicitud) return;
+        if (integrada && err?.status === 403) setDisponibilidad(false);
+        else setError("No se pudo cargar la cola de moderación.");
+      },
     );
     return () => { actual.current = null; };
-  }, [vista, pagina, gymSlug, version]);
+  }, [vista, pagina, gymSlug, version, integrada]);
 
   async function guardar(operacion) {
     if (pendiente.current || !actual.current) return;
@@ -65,7 +70,8 @@ export default function ColaModeracion({ global, gymSlug, actualizarResenas }) {
   }
 
   const filas = datos?.casos ?? datos?.resenas ?? datos?.decisiones;
-  return (
+  if (disponibilidad === false || (integrada && disponibilidad === null && !error)) return null;
+  const content = (
     <section className="my-8 grid gap-4" aria-label="Moderación de reseñas">
       <h2 className="text-xl font-bold">Moderación de reseñas</h2>
       {global && <nav aria-label="Vistas de moderación" className="flex flex-wrap gap-2">
@@ -151,4 +157,5 @@ export default function ColaModeracion({ global, gymSlug, actualizarResenas }) {
       </nav>}
     </section>
   );
+  return integrada ? <details className="gym-card"><summary>Moderación de reseñas</summary>{content}</details> : content;
 }

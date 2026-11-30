@@ -8,7 +8,7 @@ import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 import DashboardNavigation from "@/src/features/dashboard/views/DashboardNavigation";
 import { useSedes } from "@/src/features/sedes/hooks/useSedes";
 import { claveSedeAdmin, leerSedeAdmin } from "../hooks/useAdminDashboard";
-import { Feedback } from "./AdminUI";
+import { Feedback, closeDetailsOnEscape } from "./AdminUI";
 
 const base = "/dashboard";
 const groups = [
@@ -26,13 +26,6 @@ const groups = [
 ];
 const modules = groups.flatMap(([, items]) => items);
 
-function escapeDetails(event) {
-  if (event.key === "Escape" && event.currentTarget.open) {
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector("summary")?.focus();
-  }
-}
-
 function GymShell({ profile, children }) {
   const path = usePathname();
   const params = useSearchParams();
@@ -44,18 +37,32 @@ function GymShell({ profile, children }) {
   const [ready, setReady] = useState(false);
   const [logoutState, setLogoutState] = useState("");
   const requested = params.get("gym");
-  const slug = [selected, requested, allowed[0]].find(value => allowed.includes(value));
+  const slug = allowed.includes(selected) ? selected : allowed[0];
   const name = slug ? catalog.nombreSede(slug) : "";
-  const section = path === base ? params.get("seccion") ?? "" : path.split("/")[2];
+  const subsection = params.get("seccion");
+  const section = path === base ? (modules.some(([id, , , href]) => id === subsection && href.startsWith(base + "?")) ? subsection : "")
+    : path.startsWith(base + "/pagos") ? "suscripcion" : path.split("/")[2];
   const current = modules.find(([id]) => id === section);
   const person = [profile.nombres, profile.apellidos].filter(Boolean).join(" ") || "Administrador";
 
   useEffect(() => {
-    setSelected(allowed.includes(requested) ? requested : leerSedeAdmin(storageKey));
+    const initial = [requested, leerSedeAdmin(storageKey), allowed[0]].find(value => allowed.includes(value));
+    setSelected(initial);
+    if (initial) {
+      try { sessionStorage.setItem(storageKey, initial); } catch { /* optional storage */ }
+    }
     setReady(true);
     // The persistent layout owns the selection after initial entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
+
+  useEffect(() => {
+    if (path !== base) return;
+    const title = current?.[0] ? `${current[1]} | J&J GYM` : "Panel administrativo | J&J GYM";
+    const previous = document.title;
+    document.title = title;
+    return () => { if (document.title === title) document.title = previous; };
+  }, [path, current]);
 
   function choose(value) {
     if (!allowed.includes(value)) return;
@@ -81,6 +88,12 @@ function GymShell({ profile, children }) {
       </div>)}</nav>;
   }
 
+  const picker = allowed.length > 1 && <label className="gym-site-picker">
+    <span className="gym-visually-hidden">Sede activa</span>
+    <select value={slug ?? ""} onChange={event => choose(event.target.value)}>
+      {allowed.map(id => <option key={id} value={id}>{catalog.nombreSede(id)}</option>)}
+    </select>
+  </label>;
   const exit = <button type="button" className="gym-button" onClick={signOut} disabled={logoutState === "pending"}>
     <HomeIcon name="exit" />{logoutState === "pending" ? "Cerrando sesión…" : "Cerrar sesión"}
   </button>;
@@ -90,25 +103,21 @@ function GymShell({ profile, children }) {
     <a href="#gym-content" className="gym-skip">Ir al contenido</a>
     <aside className="gym-sidebar">
       <Link href={base} className="gym-brand"><img src="/landing/icon.svg" alt="" width="32" height="32" /> J&amp;J GYM</Link>
-      <div className="gym-site"><HomeIcon name="house" /><div><small>Sede activa</small><strong>{name || "Sin sede asignada"}</strong></div></div>
+      <div className="gym-site"><HomeIcon name="house" /><div><small>Sede activa</small>{picker || <strong>{name || "Sin sede asignada"}</strong>}</div></div>
       {navigation()}
       <div className="gym-side-account"><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
     </aside>
     <div className="gym-body">
       <header className="gym-topbar">
-        <details className="gym-mobile-menu" onKeyDown={escapeDetails}>
+        <details className="gym-mobile-menu" onKeyDown={closeDetailsOnEscape}>
           <summary aria-label="Menú de navegación"><HomeIcon name="menu" /></summary>
           {navigation()}
         </details>
         <strong className="gym-module">{current?.[1] ?? "Panel"}</strong>
         <div className="gym-top-actions">
-          {allowed.length > 1 ? <label className="gym-site-picker">
-            <span className="sr-only">Sede activa</span>
-            <select value={slug} onChange={event => choose(event.target.value)}>
-              {allowed.map(id => <option key={id} value={id}>{catalog.nombreSede(id)}</option>)}
-            </select>
-          </label> : <span className="gym-site-label">{name || "Sin sede asignada"}</span>}
-          <details className="gym-account" onKeyDown={escapeDetails}>
+          {picker && <div className="gym-mobile-picker">{picker}</div>}
+          <span className={picker ? "gym-site-label gym-desktop-site" : "gym-site-label"}>{name || "Sin sede asignada"}</span>
+          <details className="gym-account" onKeyDown={closeDetailsOnEscape}>
             <summary aria-label={`Cuenta de ${person}`}><span className="gym-avatar">{person[0].toUpperCase()}</span><span>{person}</span></summary>
             <div><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
           </details>

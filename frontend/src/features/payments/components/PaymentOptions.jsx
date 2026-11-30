@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { HttpError } from "@/src/lib/api/httpClient";
 import { paymentsApi } from "../api/paymentsApi";
@@ -74,6 +74,11 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
   // Bloqueo síncrono contra dobles clics: el estado de React se aplica en
   // el siguiente render; el ref, de inmediato.
   const enviandoRef = useRef(false);
+  const sigueEnSede = useRef(false);
+  useLayoutEffect(() => {
+    sigueEnSede.current = true;
+    return () => { sigueEnSede.current = false; };
+  }, []);
 
   // Foco: al abrir la confirmación va a su título; al cancelarla vuelve al
   // botón «Continuar» de la opción que se había elegido.
@@ -185,7 +190,7 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
       }
       guardarUltimaReferencia(pago.referencia);
       // El bloqueo se mantiene: el navegador ya está saliendo hacia Wompi.
-      window.location.assign(checkoutUrl);
+      if (!scoped || sigueEnSede.current) window.location.assign(checkoutUrl);
     } catch (err) {
       enviandoRef.current = false;
       setProcesando(false);
@@ -220,7 +225,7 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
     );
   }
 
-  const referenciaVisible = scoped ? referenciaSede : ultimaReferencia;
+  const referenciaVisible = !scoped || referenciaSede === ultimaReferencia ? ultimaReferencia : null;
   return (
     <div className={scoped ? "gym-stack-sm gym-payment" : "flex flex-col gap-4"}>
       {!seleccion && avisoError}
@@ -304,7 +309,7 @@ export default function PaymentOptions({ embedded = false, gymSlug }) {
           <div className="mt-5 flex flex-col sm:flex-row sm:flex-wrap gap-3">
             <button
               type="button"
-              className={primaryButton}
+              className={scoped ? "gym-button gym-primary" : primaryButton}
               onClick={pagarConWompi}
               disabled={procesando || cargandoOpciones}
               aria-busy={procesando}

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { sedesApi } from "@/src/features/sedes/api/sedesApi";
 import BuscarCuenta, { VistaCuenta } from "../components/BuscarCuenta";
 import InvitacionesSedeTab from "../components/InvitacionesSedeTab";
-import { Dialog, Feedback, PageHeading, Pagination, formatDate, initials, useAction, useResource } from "./AdminUI";
+import { Dialog, Feedback, PageHeading, Pagination, closeDetailsOnEscape, formatDate, initials, useAction, useResource } from "./AdminUI";
 
 const url = "/dashboard?seccion=clientes";
 const pageSize = 10;
@@ -47,6 +47,9 @@ function LinkClient({ slug, name, done, close }) {
 export default function AdminClients({ slug, name, params }) {
   const data = useResource(useCallback(() => sedesApi.listarClientes(slug), [slug]));
   const invitations = params.get("vista") === "invitar";
+  const available = useResource(useCallback(async () =>
+    invitations ? null : (await sedesApi.listarInvitaciones(slug)).filter(item => item.estado === "disponible").length,
+  [invitations, slug]));
   const [modal, setModal] = useState(params.get("accion") === "vincular" ? "link" : null);
   const [generate, setGenerate] = useState(invitations && params.get("accion") === "generar");
   const [search, setSearch] = useState("");
@@ -75,7 +78,13 @@ export default function AdminClients({ slug, name, params }) {
         {invitations ? <button type="button" className="gym-button" onClick={() => setGenerate(true)}>Invitar cliente</button> :
           <Link className="gym-button" href={url + "&vista=invitar&accion=generar"}>Invitar cliente</Link>}</>} />
     <div className="gym-stack">
-      <section className="gym-card gym-metric"><span>Total de clientes vinculados</span><strong>{data.loading ? "…" : data.data?.length ?? "—"}</strong></section>
+      <div className="gym-grid">
+        <section className="gym-card gym-metric"><span>Total de clientes vinculados</span><strong>{data.loading ? "…" : data.data?.length ?? "—"}</strong></section>
+        {!invitations && <Link className="gym-card gym-metric" href={url + "&vista=invitar"}>
+          <span>Invitaciones disponibles</span><strong>{available.loading ? "…" : available.data ?? "—"}</strong>
+          {available.error && <small>Dato no disponible</small>}
+        </Link>}
+      </div>
       <nav className="gym-inline" aria-label="Vistas de clientes">
         <Link className="gym-button" aria-current={!invitations ? "page" : undefined} href={url}>Clientes vinculados</Link>
         <Link className="gym-button" aria-current={invitations ? "page" : undefined} href={url + "&vista=invitar"}>Invitaciones</Link>
@@ -96,7 +105,7 @@ export default function AdminClients({ slug, name, params }) {
                   <td><div className="gym-inline"><span className="gym-avatar" aria-hidden="true">{initials(fullName(account) || account.correo)}</span>
                     <div><strong>{fullName(account)}</strong><br /><span className="gym-muted">{account.correo}</span></div></div></td>
                   <td><time dateTime={account.vinculado_en}>{formatDate(account.vinculado_en)}</time></td>
-                  <td><details className="gym-row-menu"><summary className="gym-button" aria-label={`Acciones para ${fullName(account) || account.correo}`}>⋯</summary>
+                  <td><details className="gym-row-menu" onKeyDown={closeDetailsOnEscape}><summary className="gym-button" aria-label={`Acciones para ${fullName(account) || account.correo}`}>⋯</summary>
                     <button type="button" className="gym-button" onClick={() => { unlink.clear(); setModal(account); }}>Desvincular cliente</button></details></td>
                 </tr>)}</tbody>
               </table>

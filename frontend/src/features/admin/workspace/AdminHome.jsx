@@ -34,7 +34,7 @@ export default function AdminHome({ slug, name, person }) {
   ];
 
   return <main>
-    <PageHeading title={`Hola, ${person.split(" ")[0]}`} site={name} description="Gestiona tus clientes y mantente al tanto de la actividad de tu gimnasio." />
+    <PageHeading title={`Hola, ${person === "Administrador" ? "administrador" : person.split(" ")[0]}`} site={name} description="Gestiona tus clientes y mantente al tanto de la actividad de tu gimnasio." />
     <div className="gym-stack">
       <section className="gym-stack-sm" aria-labelledby="gym-summary">
         <h2 id="gym-summary">Resumen de tu sede</h2>
@@ -42,6 +42,7 @@ export default function AdminHome({ slug, name, person }) {
           <div className="gym-metrics">{metrics.map(([label, value, icon, url]) =>
             <Link key={label} href={url} className="gym-card gym-metric">
               <HomeIcon name={icon} /><strong>{value ?? "—"}</strong><span>{label}</span>
+              {value === undefined && <small>{label === "Calificación promedio" && stats?.total === 0 ? "Sin valoraciones" : "Dato no disponible"}</small>}
             </Link>)}</div>}
         {clients.error && <Feedback error="No se pudo consultar el total de clientes." retry={clients.reload} />}
       </section>

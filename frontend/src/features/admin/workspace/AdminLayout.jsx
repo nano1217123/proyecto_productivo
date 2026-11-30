@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import ReportesPersonales from "@/src/features/training/components/ReportesPersonales";
 import PaymentOptions from "@/src/features/payments/components/PaymentOptions";
 import AdminImages from "./AdminImages";
 import AdminReports from "./AdminReports";
@@ -26,7 +27,11 @@ function renderWorkspace(context, children) {
     return context.slug ? <AdminReviews key={JSON.stringify([context.slug, context.params.get("estado"), context.params.get("responder")])} {...context} /> :
       <main><PageHeading title="Reseñas del gimnasio" description="Consulta y responde las reseñas de tu sede." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }
-  if (context.path === "/dashboard/reportes" && context.params.get("categoria") !== "personales") {
+  if (context.path === "/dashboard/reportes") {
+    if (context.params.get("categoria") === "personales") return <main>
+      <PageHeading title="Mis reportes" description="Exporta tu actividad personal." />
+      <ReportesPersonales enCentro />
+    </main>;
     return context.slug ? <AdminReports key={JSON.stringify([context.slug, context.params.get("categoria")])} {...context} /> :
       <main><PageHeading title="Centro de reportes" description="Descarga los reportes de tu sede." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }

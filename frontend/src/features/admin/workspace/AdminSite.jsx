@@ -11,7 +11,7 @@ export default function AdminSite({ slug, name, catalog }) {
   const site = catalog.sede(slug);
   return <main>
     <PageHeading title="Mi sede" description="Consulta la información registrada de tu gimnasio." />
-    {catalog.cargando ? <Feedback loading /> : !site ? <Feedback error="La información de esta sede no está disponible." retry={catalog.reintentar} /> :
+    {catalog.cargando ? <Feedback loading /> : !site ? <Feedback error="La información de esta sede no está disponible." retry={catalog.error ? catalog.reintentar : undefined} /> :
       <div className="gym-stack">
         <article className="gym-card gym-site-profile">
           {photos[slug] ? <img src={photos[slug]} alt="" /> : <div className="gym-photo-placeholder"><HomeIcon name="house" /></div>}

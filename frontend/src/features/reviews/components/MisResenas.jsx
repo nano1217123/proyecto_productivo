@@ -5,7 +5,7 @@ import reviewsApi from "../api/reviewsApi";
 
 const boton = "rounded-md border border-[#41463f] px-3 py-2 text-sm disabled:opacity-50";
 
-export default function MisResenas({ nombreSede, version, alCambiar, ocupado, iniciarGestion, finalizarGestion }) {
+export default function MisResenas({ nombreSede, version, alCambiar, ocupado, iniciarGestion, finalizarGestion, sedeFiltro }) {
   const [resenas, setResenas] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState("");
@@ -27,13 +27,13 @@ export default function MisResenas({ nombreSede, version, alCambiar, ocupado, in
     setErrorCarga("");
     try {
       const datos = await reviewsApi.getOwnReviews();
-      if (vigente()) setResenas(datos);
+      if (vigente()) setResenas(sedeFiltro ? datos.filter(item => item.gym_slug === sedeFiltro) : datos);
     } catch {
       if (vigente()) setErrorCarga("No se pudieron cargar tus reseñas.");
     } finally {
       if (vigente()) setCargando(false);
     }
-  }, []);
+  }, [sedeFiltro]);
 
   useEffect(() => { void cargar(); }, [cargar, version]);
 

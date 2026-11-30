@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from "react";
 import reviewsApi from "@/src/features/reviews/api/reviewsApi";
+import MisResenas from "@/src/features/reviews/components/MisResenas";
+import VotoUtil from "@/src/features/reviews/components/VotoUtil";
 import ColaModeracion from "@/src/features/reviews/components/ColaModeracion";
 import { Dialog, Feedback, PageHeading, Pagination, formatDate, useAction, useResource } from "./AdminUI";
 
@@ -45,6 +47,7 @@ export default function AdminReviews({ slug, name, params }) {
   const [target, setTarget] = useState(params.get("responder"));
   const [editor, setEditor] = useState(null);
   const [notice, setNotice] = useState("");
+  const [ownBusy, setOwnBusy] = useState(false);
   const data = useResource(useCallback(() => reviewsApi.getAdminReviewPage(slug, query), [slug, query]));
   const pending = useResource(useCallback(() => reviewsApi.getAdminReviewPage(slug, { estadoRespuesta: "pendiente" }), [slug]));
   const stats = data.data?.estadisticas ?? pending.data?.estadisticas;
@@ -95,6 +98,7 @@ export default function AdminReviews({ slug, name, params }) {
               <time className="gym-muted" dateTime={review.creado_en}>{formatDate(review.creado_en)}</time></div>
               <span className="gym-pill">{review.respuesta ? "Respondida" : "Sin respuesta"}</span></div>
             <p className="gym-review-comment">{review.comentario || "Sin comentario"}</p>
+            <VotoUtil resena={{ ...review, puede_votar: false }} />
             {review.respuesta ? <div className="gym-card gym-card-accent gym-stack-sm"><h3>Respuesta oficial · {name}</h3>
               <p className="gym-review-comment">{review.respuesta.texto}</p><div className="gym-actions">
                 <button className="gym-button" onClick={() => setEditor({ review, mode: "editar" })}>Editar respuesta</button>
@@ -103,7 +107,12 @@ export default function AdminReviews({ slug, name, params }) {
           </article>)}
           <Pagination page={data.data.paginacion.pagina} pages={data.data.paginacion.paginas} change={pagina => change({ pagina })} />
         </section>}
-      <details className="gym-card"><summary>Moderación de reseñas</summary><ColaModeracion gymSlug={slug} actualizarResenas={reload} /></details>
+      <ColaModeracion gymSlug={slug} actualizarResenas={reload} integrada />
+      <details className="gym-card"><summary>Mis reseñas de esta sede</summary>
+        <MisResenas sedeFiltro={slug} nombreSede={() => name} alCambiar={reload} ocupado={ownBusy}
+          iniciarGestion={() => { if (ownBusy) return false; setOwnBusy(true); return true; }}
+          finalizarGestion={() => setOwnBusy(false)} />
+      </details>
     </div>
     {opened && <Reply {...opened} site={name} close={close} done={done} />}
   </main>;

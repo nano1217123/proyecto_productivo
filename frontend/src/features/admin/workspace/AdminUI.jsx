@@ -5,14 +5,14 @@ import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 
 export function PageHeading({ title, description, site, actions }) {
   return <header className="gym-page-heading">
-    <div>{site && <p className="gym-eyebrow"><HomeIcon name="house" />{site}</p>}<h1>{title}</h1><p>{description}</p></div>
+    <div>{site && <p className="gym-eyebrow"><HomeIcon name="house" />{site}</p>}<h1 tabIndex={-1}>{title}</h1><p>{description}</p></div>
     {actions && <div className="gym-actions">{actions}</div>}
   </header>;
 }
 
 export function Feedback({ loading, error, retry, title, children }) {
   if (loading) return <div className="gym-card gym-skeleton" role="status">
-    <span className="sr-only">Cargando información…</span><i /><i /><i />
+    <span className="gym-visually-hidden">Cargando información…</span><i /><i /><i />
   </div>;
   return <div className="gym-card gym-feedback" role={error ? "alert" : undefined}>
     <HomeIcon name={error ? "reviews" : "routine"} />
@@ -31,7 +31,8 @@ export function Dialog({ title, close, busy, children }) {
     dialog.showModal();
     return () => {
       dialog.close();
-      if (previous?.isConnected) previous.focus();
+      if (previous?.isConnected && previous !== document.body) previous.focus();
+      else document.querySelector("#gym-content h1")?.focus({ preventScroll: true });
     };
   }, []);
   return <dialog ref={ref} className="gym-dialog" aria-labelledby={id} onCancel={event => {
@@ -84,6 +85,12 @@ export function useAction() {
   return { busy, error, run, clear: () => setError("") };
 }
 
+export function closeDetailsOnEscape(event) {
+  if (event.key !== "Escape" || !event.currentTarget.open) return;
+  event.currentTarget.open = false;
+  event.currentTarget.querySelector("summary")?.focus();
+}
+
 export function Pagination({ page, pages, change }) {
   if (pages < 2) return null;
   return <nav className="gym-pagination" aria-label="Paginación">
@@ -99,5 +106,6 @@ export function initials(name) {
 
 const date = new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeZone: "America/Bogota" });
 export function formatDate(value) {
-  return value ? date.format(new Date(value)) : "Sin fecha";
+  const parsed = value ? new Date(value) : null;
+  return parsed && Number.isFinite(parsed.getTime()) ? date.format(parsed) : "Sin fecha";
 }
