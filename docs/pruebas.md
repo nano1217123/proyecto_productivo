@@ -47,7 +47,7 @@ Lo hace `scripts/pruebas/integracion.mjs`:
 
 1. **Genera un identificador de ejecución** (por ejemplo `mx3n7qap-e466a2d0`) y lo imprime en cada línea: `[pruebas <id>]`.
 2. **Comprueba las suites.** Los archivos `tests/*.integration.ts` deben coincidir exactamente con las 8 esperadas. Si falta una, o si hay una nueva que el lanzador no conoce, falla y la nombra antes de levantar nada.
-3. **Levanta su propio PostgreSQL desechable:** un contenedor `postgres:18` llamado `jjgym-pruebas-<id>`, publicado solo en `127.0.0.1` con un puerto aleatorio y credenciales aleatorias.
+3. **Levanta su propio PostgreSQL desechable:** un contenedor `postgres:18` llamado `jjgym-pruebas-<id>`, publicado solo en `127.0.0.1` con un puerto aleatorio y credenciales aleatorias. Espera a que `pg_isready` responda dentro del contenedor y además comprueba la conexión **desde el host** (`SELECT 1` con el mismo Prisma que migra), con hasta 10 intentos separados por 1 s. Así no falla si el reenvío del puerto de Docker tarda. Lo mismo hace con los contenedores de métricas.
 4. **Crea dentro una base por suite**, con `CREATE DATABASE` y sin borrar nada antes: `jjgym_session_test`, `jjgym_training_test`, `jjgym_nutrition_test`, `jjgym_imagenes_test`, `jjgym_invitaciones_test` y `jjgym_suscripciones_test`. Las deja en zona GMT, como Neon, y les aplica **todas las migraciones del repositorio** con `prisma migrate deploy`.
 5. **Ejecuta cada suite por separado** (`--test-concurrency=1`) con su variable `JJGYM_*_TEST_DATABASE`.
 6. **Levanta un contenedor propio para cada suite de métricas** (`particular.postgres` y `particular.expansion`), con las etiquetas que exigen (ver `scripts/metricas/README.md`) y nombres con el `<id>`.
@@ -78,7 +78,8 @@ Nombres: `jjgym-pruebas-<id>`, `jjgym-pruebas-<id>-metricas` y `jjgym-metricas-e
 | Falta una suite esperada, o hay una nueva sin registrar | Código 1 antes de levantar nada | Nada que limpiar |
 | Docker no está disponible | Código 1; nombra las 8 suites que no se ejecutaron | Nada que limpiar |
 | Falla la creación de una base o una migración | Código 1 con la salida de Prisma | Elimina sus contenedores |
-| Interrupción normal (Ctrl+C, `SIGTERM`, `SIGHUP`, cancelación de un job de Actions) | Detiene la suite en curso. Código 130, 143 o 129 | Elimina sus contenedores |
+| Interrupción normal: Ctrl+C (`SIGINT`), Ctrl+Break en Windows (`SIGBREAK`), `SIGTERM` o `SIGHUP`, **también durante la preparación** (creación del contenedor, espera, migraciones) | Detiene el paso o la suite en curso. Código 130, 149, 143 o 129 | Elimina sus contenedores, incluido uno que se estuviera creando en ese momento |
+| El PostgreSQL no acepta conexiones desde el host tras 10 intentos | Código 1 con el último error de conexión | Elimina sus contenedores |
 | **Terminación forzada** (`kill -9`, «Finalizar tarea» o `Stop-Process -Force` en Windows, corte de energía, caída de Docker) | El proceso muere sin limpiar | **Pueden quedar** sus contenedores (hasta 3) con sus bases; ver abajo |
 
 **Restos de una terminación forzada.** Se identifican por etiqueta; ninguna ejecución borra los restos de otra:
@@ -91,6 +92,10 @@ docker rm -f -v $(docker ps -aq --filter label=jjgym.pruebas.ejecucion=<id>)
 ```
 
 Antes de borrar todos los de `jjgym.pruebas=integracion`, comprueba que no haya otra ejecución en curso. En GitHub Actions el runner es efímero, así que no quedan restos entre jobs.
+
+### Por qué una interrupción siempre termina con su propio código
+
+Todos los pasos (Docker, Prisma y las suites) son procesos hijo **asíncronos**: el lanzador nunca bloquea su bucle de eventos y atiende la señal al instante. Con Ctrl+C, la terminal también interrumpe al proceso hijo en curso. Si ese hijo termina por una señal, o en Windows con `STATUS_CONTROL_C_EXIT`, el lanzador lo trata como interrupción y no como un fallo. Por eso el código es 130 y no 1, aunque el aviso del hijo llegue antes que la señal.
 
 ### Modo de ejecución
 
