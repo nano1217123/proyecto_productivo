@@ -1,6 +1,8 @@
 "use client";
 
 import { Suspense } from "react";
+import AdminReports from "./AdminReports";
+import AdminSite from "./AdminSite";
 import AdminReviews from "./AdminReviews";
 import AdminClients from "./AdminClients";
 import AdminHome from "./AdminHome";
@@ -21,6 +23,14 @@ function renderWorkspace(context, children) {
   if (context.path === "/dashboard/resenas") {
     return context.slug ? <AdminReviews key={JSON.stringify([context.slug, context.params.get("estado"), context.params.get("responder")])} {...context} /> :
       <main><PageHeading title="Reseñas del gimnasio" description="Consulta y responde las reseñas de tu sede." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
+  }
+  if (context.path === "/dashboard/reportes" && context.params.get("categoria") !== "personales") {
+    return context.slug ? <AdminReports key={JSON.stringify([context.slug, context.params.get("categoria")])} {...context} /> :
+      <main><PageHeading title="Centro de reportes" description="Descarga los reportes de tu sede." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
+  }
+  if (context.path === "/dashboard" && context.section === "configuracion") {
+    return context.slug ? <AdminSite key={context.slug} {...context} /> :
+      <main><PageHeading title="Mi sede" description="Consulta la información de tu gimnasio." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }
   return children;
 }

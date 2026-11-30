@@ -125,3 +125,15 @@
 .gym-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .gym-filters > label:first-child { flex: 1 1 180px; }
 .gym-review-comment { white-space: pre-wrap; }
+.gym-report-choice { display: grid; justify-items: start; gap: 6px; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.gym-report-choice .home-icon { color: var(--lime); }
+.gym-report-choice:is(:hover, [aria-pressed="true"]) { border-color: var(--green); }
+.gym-report-choice[aria-pressed="true"] { background: var(--green-soft); }
+.gym-site-profile { overflow: hidden; padding: 0; }
+.gym-site-profile > img, .gym-photo-placeholder { width: 100%; height: clamp(190px, 35vw, 365px); object-fit: cover; display: block; }
+.gym-photo-placeholder { display: grid; place-items: center; background: var(--green-soft); color: var(--lime); }
+.gym-photo-placeholder .home-icon { width: 48px; height: 48px; }
+.gym-site-profile > div:last-child { padding: 20px; }
+.gym-site-data { margin: 0; }
+.gym-site-data dt { color: var(--muted); }
+.gym-site-data dd { margin: 0; font-weight: 700; }
