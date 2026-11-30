@@ -1,0 +1,132 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useAuth } from "@/src/features/auth/context/AuthContext";
+import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
+import DashboardNavigation from "@/src/features/dashboard/views/DashboardNavigation";
+import { useSedes } from "@/src/features/sedes/hooks/useSedes";
+import { claveSedeAdmin, leerSedeAdmin } from "../hooks/useAdminDashboard";
+import { Feedback } from "./AdminUI";
+
+const base = "/dashboard";
+const groups = [
+  ["General", [["", "Inicio", "house", base]]],
+  ["Gestión", [
+    ["clientes", "Clientes", "routine", base + "?seccion=clientes"],
+    ["resenas", "Reseñas", "reviews", base + "/resenas"],
+    ["reportes", "Reportes", "trend", base + "/reportes"],
+  ]],
+  ["Gimnasio", [
+    ["configuracion", "Información de sede", "house", base + "?seccion=configuracion"],
+    ["imagenes", "Imágenes de ejercicios", "training", base + "?seccion=imagenes"],
+  ]],
+  ["Cuenta", [["suscripcion", "Suscripción y pagos", "card", base + "?seccion=suscripcion"]]],
+];
+const modules = groups.flatMap(([, items]) => items);
+
+function escapeDetails(event) {
+  if (event.key === "Escape" && event.currentTarget.open) {
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary")?.focus();
+  }
+}
+
+function GymShell({ profile, children }) {
+  const path = usePathname();
+  const params = useSearchParams();
+  const { logout } = useAuth();
+  const catalog = useSedes();
+  const allowed = profile.sedes_administradas ?? [];
+  const storageKey = claveSedeAdmin(profile);
+  const [selected, setSelected] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [logoutState, setLogoutState] = useState("");
+  const requested = params.get("gym");
+  const slug = [selected, requested, allowed[0]].find(value => allowed.includes(value));
+  const name = slug ? catalog.nombreSede(slug) : "";
+  const section = path === base ? params.get("seccion") ?? "" : path.split("/")[2];
+  const current = modules.find(([id]) => id === section);
+  const person = [profile.nombres, profile.apellidos].filter(Boolean).join(" ") || "Administrador";
+
+  useEffect(() => {
+    setSelected(allowed.includes(requested) ? requested : leerSedeAdmin(storageKey));
+    setReady(true);
+    // The persistent layout owns the selection after initial entry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
+  function choose(value) {
+    if (!allowed.includes(value)) return;
+    setSelected(value);
+    try { sessionStorage.setItem(storageKey, value); } catch { /* optional storage */ }
+  }
+
+  async function signOut() {
+    if (logoutState === "pending") return;
+    setLogoutState("pending");
+    try { await logout(); } catch { setLogoutState("error"); }
+  }
+
+  function navigation() {
+    return <nav aria-label="Administración de gimnasio">{groups.map(([label, items]) =>
+      <div className="gym-nav-group" key={label}>
+        <p>{label}</p>
+        {items.map(([id, title, icon, href]) => <Link key={id} href={href}
+          aria-current={current?.[0] === id ? "page" : undefined}
+          onClick={event => { const menu = event.currentTarget.closest("details"); if (menu) menu.open = false; }}>
+          <HomeIcon name={icon} />{title}
+        </Link>)}
+      </div>)}</nav>;
+  }
+
+  const exit = <button type="button" className="gym-button" onClick={signOut} disabled={logoutState === "pending"}>
+    <HomeIcon name="exit" />{logoutState === "pending" ? "Cerrando sesión…" : "Cerrar sesión"}
+  </button>;
+  const exitError = logoutState === "error" && <p role="alert">No se pudo cerrar la sesión.</p>;
+
+  return <div className="gym-shell">
+    <a href="#gym-content" className="gym-skip">Ir al contenido</a>
+    <aside className="gym-sidebar">
+      <Link href={base} className="gym-brand"><img src="/landing/icon.svg" alt="" width="32" height="32" /> J&amp;J GYM</Link>
+      <div className="gym-site"><HomeIcon name="house" /><div><small>Sede activa</small><strong>{name || "Sin sede asignada"}</strong></div></div>
+      {navigation()}
+      <div className="gym-side-account"><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
+    </aside>
+    <div className="gym-body">
+      <header className="gym-topbar">
+        <details className="gym-mobile-menu" onKeyDown={escapeDetails}>
+          <summary aria-label="Menú de navegación"><HomeIcon name="menu" /></summary>
+          {navigation()}
+        </details>
+        <strong className="gym-module">{current?.[1] ?? "Panel"}</strong>
+        <div className="gym-top-actions">
+          {allowed.length > 1 ? <label className="gym-site-picker">
+            <span className="sr-only">Sede activa</span>
+            <select value={slug} onChange={event => choose(event.target.value)}>
+              {allowed.map(id => <option key={id} value={id}>{catalog.nombreSede(id)}</option>)}
+            </select>
+          </label> : <span className="gym-site-label">{name || "Sin sede asignada"}</span>}
+          <details className="gym-account" onKeyDown={escapeDetails}>
+            <summary aria-label={`Cuenta de ${person}`}><span className="gym-avatar">{person[0].toUpperCase()}</span><span>{person}</span></summary>
+            <div><strong>{person}</strong><small>Administración de gimnasio</small>{exit}{exitError}</div>
+          </details>
+        </div>
+      </header>
+      <div id="gym-content" tabIndex={-1} className="gym-content">
+        {ready ? children({ slug, name, person, catalog, section, path, params }) : <Feedback loading />}
+      </div>
+    </div>
+  </div>;
+}
+
+export default function AdminShell({ children, workspace }) {
+  const { profile } = useAuth();
+  if (profile?.tipo_usuario === "admin") {
+    return <GymShell key={profile.idusuario} profile={profile}>
+      {context => workspace(context, children)}
+    </GymShell>;
+  }
+  return <div className="dashboard-layout"><DashboardNavigation /><div className="dashboard-content">{children}</div></div>;
+}
