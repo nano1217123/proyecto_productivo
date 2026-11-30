@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { sedesApi } from "@/src/features/sedes/api/sedesApi";
 
 const ROLES = {
@@ -22,23 +22,28 @@ export const alertaExito =
   "mb-4 p-[10px_12px] border border-[rgba(181,108,255,0.32)] rounded-lg bg-[#321d47] text-[#d7adff] text-[13px]";
 
 // Busca una cuenta por correo exacto y la muestra para confirmarla.
-export default function BuscarCuenta({ correoInicial = "", onResultado, deshabilitado }) {
+export default function BuscarCuenta({ correoInicial = "", onResultado, deshabilitado, safeErrors }) {
   const [correo, setCorreo] = useState(correoInicial);
   const [buscando, setBuscando] = useState(false);
   const [error, setError] = useState("");
 
+  const lock = useRef(false);
+
   async function buscar(e) {
     e.preventDefault();
     const valor = correo.trim();
-    if (!valor) return;
+    if (!valor || lock.current || deshabilitado) return;
+    lock.current = true;
     setError("");
     setBuscando(true);
     onResultado(null);
     try {
       onResultado(await sedesApi.buscarCuenta(valor));
     } catch (err) {
-      setError(err.message);
+      setError(!safeErrors ? err.message : err.status === 404 ? "No encontramos una cuenta con ese correo." :
+        err.status === 403 ? "Tu cuenta no tiene permiso para buscar clientes." : "No se pudo buscar la cuenta. Intenta de nuevo.");
     } finally {
+      lock.current = false;
       setBuscando(false);
     }
   }
@@ -54,22 +59,23 @@ export default function BuscarCuenta({ correoInicial = "", onResultado, deshabil
           type="email"
           className={inputClass}
           value={correo}
-          onChange={(e) => setCorreo(e.target.value)}
+          onChange={(e) => { setCorreo(e.target.value); if (safeErrors) { onResultado(null); setError(""); } }}
           placeholder="persona@correo.com"
           required
-          disabled={deshabilitado}
+          disabled={deshabilitado || buscando}
+          aria-describedby={error ? "buscar-correo-error" : undefined}
         />
         <button type="submit" className={botonPrimario} disabled={buscando || deshabilitado}>
           {buscando ? "Buscando..." : "Buscar"}
         </button>
       </div>
-      {error && <p role="alert" className="mt-3 text-[13px] text-[#ff7979]">{error}</p>}
+      {error && <p id="buscar-correo-error" role="alert" className="mt-3 text-[13px] text-[#ff7979]">{error}</p>}
     </form>
   );
 }
 
 // Datos que permiten confirmar que es la cuenta correcta.
-export function VistaCuenta({ cuenta, nombreSede }) {
+export function VistaCuenta({ cuenta, nombreSede, ocultarSedes = false }) {
   return (
     <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 p-4 rounded-[10px] border border-[#41433f] bg-[#151714] text-sm">
       <dt className="text-[#a9afa7]">Nombre</dt>
@@ -84,13 +90,13 @@ export function VistaCuenta({ cuenta, nombreSede }) {
       </dd>
       <dt className="text-[#a9afa7]">Rol actual</dt>
       <dd className="m-0">{ROLES[cuenta.tipo_usuario] ?? cuenta.tipo_usuario}</dd>
-      {cuenta.sede && (
+      {!ocultarSedes && cuenta.sede && (
         <>
           <dt className="text-[#a9afa7]">Sede (cliente)</dt>
           <dd className="m-0">{nombreSede(cuenta.sede)}</dd>
         </>
       )}
-      {cuenta.sedes_administradas.length > 0 && (
+      {!ocultarSedes && cuenta.sedes_administradas.length > 0 && (
         <>
           <dt className="text-[#a9afa7]">Administra</dt>
           <dd className="m-0">{cuenta.sedes_administradas.map(nombreSede).join(", ")}</dd>
