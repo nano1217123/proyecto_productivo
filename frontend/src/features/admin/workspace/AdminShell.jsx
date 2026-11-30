@@ -65,7 +65,13 @@ function GymShell({ profile, children }) {
   }, [path, current]);
 
   function choose(value) {
-    if (!allowed.includes(value)) return;
+    if (!allowed.includes(value) || value === slug) return;
+    const url = new URL(window.location.href);
+    if (params.has("accion") || params.has("responder")) {
+      url.searchParams.delete("accion");
+      url.searchParams.delete("responder");
+      window.history.replaceState(null, "", url);
+    }
     setSelected(value);
     try { sessionStorage.setItem(storageKey, value); } catch { /* optional storage */ }
   }
@@ -90,7 +96,7 @@ function GymShell({ profile, children }) {
 
   const picker = allowed.length > 1 && <label className="gym-site-picker">
     <span className="gym-visually-hidden">Sede activa</span>
-    <select value={slug ?? ""} onChange={event => choose(event.target.value)}>
+    <select disabled={!ready} value={slug ?? ""} onChange={event => choose(event.target.value)}>
       {allowed.map(id => <option key={id} value={id}>{catalog.nombreSede(id)}</option>)}
     </select>
   </label>;
