@@ -40,6 +40,13 @@ export const sedesApi = {
     }
   },
 
+  async listarInvitaciones(gymSlug, options) {
+    const { invitaciones } = await http.get(
+      `/api/sedes/${encodeURIComponent(gymSlug)}/invitaciones`, { ...options, cache: "no-store" }
+    );
+    return invitaciones;
+  },
+
   async clientesSinSede() {
     try {
       const { clientes } = await http.get("/api/gestion/clientes-sin-sede");

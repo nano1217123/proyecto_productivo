@@ -267,13 +267,13 @@ function PaymentResult() {
     : null;
 
   return (
-    <main className="min-h-screen px-6 py-10 bg-[#171817] text-[#f2f4ef] flex items-center justify-center">
-      <div className="w-full max-w-[560px] p-7 border border-[#41433f] rounded-lg bg-[#212320]">
+    <main className="gym-payment-result min-h-screen px-6 py-10 bg-[#171817] text-[#f2f4ef] flex items-center justify-center">
+      <div className="gym-payment-result-card w-full max-w-[560px] p-7 border border-[#41433f] rounded-lg bg-[#212320]">
         <p className="m-0 mb-3 text-[11px] font-extrabold tracking-[2.7px] text-[#b56cff]">
           PAGOS · SANDBOX
         </p>
 
-        <div ref={estadoRef} tabIndex={-1} className="outline-none">
+        <div ref={estadoRef} tabIndex={-1} className="gym-payment-result-content outline-none">
         {(fase === "resolviendo" || (consultando && !pago && !error)) && (
           <>
             <h1 className="m-0 text-3xl tracking-[-1px]">Consultando tu pago...</h1>
@@ -314,7 +314,8 @@ function PaymentResult() {
         {pago && vista && (
           <>
             <span
-              className={`inline-block px-2.5 py-1 rounded border text-xs font-extrabold tracking-wide ${TONOS[vista.tono]}`}
+              data-payment-tone={vista.tono}
+              className={`gym-payment-status inline-block px-2.5 py-1 rounded border text-xs font-extrabold tracking-wide ${TONOS[vista.tono]}`}
             >
               {vista.etiqueta}
             </span>
@@ -369,7 +370,7 @@ function PaymentResult() {
         </div>
 
         {!pago && referencia && <p className="mt-3 break-all text-sm text-[#a9afa7]">Referencia: {referencia}</p>}
-        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="gym-payment-result-actions mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
           {/* Con intento: la acción principal va primero y con botón relleno. */}
           {pago && vista && vista.acciones.map((accion, i) => (accion.tipo === "consultar" ? (
             <button key="consultar" type="button" onClick={consultarDeNuevo}

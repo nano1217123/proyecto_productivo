@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Dialog, Feedback } from "../workspace/AdminUI";
+import { sedesApi } from "@/src/features/sedes/api/sedesApi";
 import { http } from "@/src/lib/api/httpClient";
-import { alertaError, alertaExito, botonPrimario, botonSecundario, inputClass } from "./BuscarCuenta";
+import { alertaError, alertaExito, inputClass } from "./BuscarCuenta";
 
 const fecha = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota",
@@ -13,11 +15,13 @@ const estados = {
   vencida: ["Vencida", "bg-[#373024] text-[#f4d69c]"],
   revocada: ["Revocada", "bg-[#351b1b] text-[#ff9d9d]"],
 };
-const panel = "min-w-0 rounded-[14px] border border-[#41433f] bg-[#212320] p-4 sm:p-6";
+const panel = "gym-card gym-stack-sm";
 
-export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
+export default function InvitacionesSedeTab({ gymSlug, nombreSede, modalAbierto, cerrarModal }) {
   const ruta = `/api/sedes/${encodeURIComponent(gymSlug)}/invitaciones`;
   const [invitaciones, setInvitaciones] = useState(null);
+  const [revocar, setRevocar] = useState(null);
+  const [filtro, setFiltro] = useState("");
   const [nueva, setNueva] = useState(null);
   const [cargando, setCargando] = useState(Boolean(gymSlug));
   const [operacion, setOperacion] = useState("");
@@ -30,15 +34,15 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
     setCargando(true);
     setErrorLista("");
     try {
-      const resultado = await http.get(ruta, { signal, cache: "no-store" });
-      setInvitaciones(resultado.invitaciones);
+      const resultado = await sedesApi.listarInvitaciones(gymSlug, { signal });
+      if (!signal?.aborted) setInvitaciones(resultado);
     } catch (err) {
       if (signal?.aborted) return;
-      setErrorLista(err.message);
+      setErrorLista("No se pudo cargar el historial de invitaciones.");
     } finally {
       if (!signal?.aborted) setCargando(false);
     }
-  }, [ruta]);
+  }, [gymSlug]);
 
   useEffect(() => {
     if (!gymSlug) return;
@@ -49,7 +53,6 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
 
   async function modificar(id) {
     if (mutando.current || cargando) return;
-    if (id && !window.confirm("¿Revocar esta invitación? El enlace dejará de funcionar.")) return;
     mutando.current = true;
     setOperacion(id || "crear");
     setError("");
@@ -60,6 +63,7 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
         await http.del(`${ruta}/${encodeURIComponent(id)}`);
         setNueva((actual) => actual?.id === id ? null : actual);
         setAviso("Invitación revocada.");
+        setRevocar(null);
       } else {
         const { invitacion } = await http.post(ruta);
         setNueva(invitacion);
@@ -67,7 +71,7 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
       }
       await cargar();
     } catch (err) {
-      setError(err.message);
+      setError(err.status === 403 ? "Tu cuenta no tiene permiso sobre esta sede." : "No se pudo completar la operación. Actualiza el listado e intenta de nuevo.");
       if (id && [404, 409].includes(err.status)) await cargar();
     } finally {
       mutando.current = false;
@@ -105,69 +109,85 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
 
   if (!gymSlug) return <p className="text-sm text-[#a9afa7]">No tienes sedes asignadas.</p>;
 
-  return (
-    <div className="grid min-w-0 gap-5">
-      <section className={panel} aria-labelledby="generar-invitacion">
-        <h2 id="generar-invitacion" className="m-0 text-xl">Invitar cliente a {nombreSede}</h2>
+  const generar = <section className="gym-stack-sm" aria-labelledby="generar-invitacion">
+        <p id="generar-invitacion" className="gym-card gym-card-accent">Sede de destino · <strong>{nombreSede}</strong></p>
         <p className="my-3 text-sm text-[#a9afa7]">Genera una invitación de un solo uso que vence en 24 horas.</p>
         <form onSubmit={(event) => { event.preventDefault(); void modificar(); }}>
-          <button type="submit" className={botonPrimario} disabled={Boolean(operacion) || cargando}
+          <button type="submit" className="gym-button gym-primary" disabled={Boolean(operacion) || cargando}
             aria-busy={operacion === "crear"}>
             {operacion === "crear" ? "Generando…" : "Generar invitación"}
           </button>
         </form>
-        {aviso && <p role="status" className={`mt-4 ${alertaExito}`}>{aviso}</p>}
-        {error && <p role="alert" className={`mt-4 ${alertaError}`}>{error}</p>}
+        {aviso && !revocar && <p role="status" className={`mt-4 ${alertaExito}`}>{aviso}</p>}
+        {error && !revocar && <p role="alert" className={`mt-4 ${alertaError}`}>{error}</p>}
         {nueva && (
-          <div className="mt-4 grid min-w-0 gap-3 rounded-lg border border-[#41433f] bg-[#151714] p-3 sm:p-4">
+          <div className="gym-card gym-stack-sm">
             <p className="m-0 text-sm text-[#a9afa7]">Copia el código o el enlace ahora. Solo aparecen al generar la invitación.</p>
+            <span className="gym-pill">Disponible</span>
             <p className="m-0 text-sm">Vence el <time dateTime={nueva.venceEn}>{fecha.format(new Date(nueva.venceEn))}</time></p>
             {[["Código", "codigo"], ["Enlace", "enlace"]].map(([titulo, campo]) => (
-              <div key={campo} className="grid min-w-0 gap-1.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                <label className="grid min-w-0 gap-1 text-sm font-bold">
+              <div key={campo} className="gym-filters">
+                <label className="gym-field">
                   {titulo}
                   <input readOnly value={nueva[campo]} className={`min-w-0 box-border ${inputClass}`}
                     onFocus={(event) => event.target.select()} />
                 </label>
-                <button type="button" className={botonSecundario}
+                <button type="button" className="gym-button"
                   onClick={() => void copiar(nueva[campo], `${titulo} copiado.`)}>Copiar {titulo.toLowerCase()}</button>
               </div>
             ))}
-            <div className="flex flex-wrap gap-2">
-              <a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer" className={botonSecundario}
+            <div className="gym-inline">
+              <a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer" className="gym-button"
                 onClick={(event) => void compartir(event, nueva.enlace)}>
                 Compartir por WhatsApp
               </a>
-              <button type="button" className={botonSecundario} onClick={() => setNueva(null)}>Ocultar código y enlace</button>
+              <button type="button" className="gym-button" onClick={() => setNueva(null)}>Ocultar código y enlace</button>
             </div>
           </div>
         )}
-      </section>
+      </section>;
+
+  return <div className="gym-stack">
+    {modalAbierto === undefined ? generar : modalAbierto && <Dialog title="Invitar cliente" close={cerrarModal} busy={!!operacion}>{generar}</Dialog>}
+    {aviso && !modalAbierto && <p role="status" className="gym-success">{aviso}</p>}
+    {revocar && <Dialog title="¿Revocar invitación?" close={() => setRevocar(null)} busy={!!operacion}>
+      <p>El enlace de {nombreSede} dejará de funcionar.</p>
+      {error && <p role="alert" className="gym-error">{error}</p>}
+      <div className="gym-actions"><button type="button" className="gym-button" disabled={!!operacion} onClick={() => setRevocar(null)}>Cancelar</button>
+        <button type="button" className="gym-button gym-destructive" disabled={!!operacion || cargando} onClick={() => void modificar(revocar)}>Revocar</button></div>
+    </Dialog>}
       <section className={panel} aria-labelledby="lista-invitaciones" aria-busy={cargando}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="gym-card-head">
           <h2 id="lista-invitaciones" className="m-0 text-xl">Invitaciones de la sede</h2>
-          <button type="button" className={botonSecundario} disabled={cargando || Boolean(operacion)}
+          <button type="button" className="gym-button" disabled={cargando || Boolean(operacion)}
             onClick={() => void cargar()}>Actualizar listado</button>
         </div>
-        {cargando && <p role="status" className="text-sm text-[#a9afa7]">Cargando invitaciones…</p>}
+        {cargando && <Feedback loading />}
+        {invitaciones && <div className="gym-inline mb-4">
+          <span className="gym-pill">{invitaciones.filter(item => item.estado === "disponible").length} disponibles</span>
+          {Object.entries({ "": "Todas", ...Object.fromEntries(Object.entries(estados).map(([id, [label]]) => [id, label])) }).map(([id, label]) =>
+            <button type="button" className="gym-button" key={id} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{label}</button>)}
+        </div>}
+        {!cargando && filtro && invitaciones?.length > 0 && !invitaciones.some(item => item.estado === filtro) && <p>No hay invitaciones con ese estado.</p>}
         {errorLista && <p role="alert" className={alertaError}>{errorLista}</p>}
         {invitaciones?.length === 0 && !cargando && !errorLista && (
           <p className="text-sm text-[#a9afa7]">Esta sede aún no tiene invitaciones.</p>
         )}
         {invitaciones?.length > 0 && (
-          <ul className="m-0 grid list-none gap-2.5 p-0">
-            {invitaciones.map((invitacion) => {
-              const [estado, color] = estados[invitacion.estado];
+          <ul className="gym-list">
+            {invitaciones.filter(item => !filtro || item.estado === filtro).map((invitacion) => {
+              const [estado, color] = estados[invitacion.estado] ?? [invitacion.estado, ""];
               return (
-                <li key={invitacion.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#41433f] bg-[#151714] p-3.5">
-                  <div className="grid min-w-0 gap-1 text-sm">
-                    <span className={`w-fit rounded-md px-2 py-1 font-bold ${color}`}>{estado}</span>
+                <li key={invitacion.id} className="gym-list-row">
+                  <div className="gym-stack-sm">
+                    <strong>Invitación {invitacion.id.slice(-8).toUpperCase()}</strong>
+                    <span className={`gym-pill w-fit rounded-md px-2 py-1 font-bold ${color}`}>{estado}</span>
                     <span>Creada el <time dateTime={invitacion.creadoEn}>{fecha.format(new Date(invitacion.creadoEn))}</time></span>
                     <span className="text-[#a9afa7]">Vence el <time dateTime={invitacion.venceEn}>{fecha.format(new Date(invitacion.venceEn))}</time></span>
                   </div>
                   {invitacion.estado === "disponible" && (
-                    <button type="button" className={botonSecundario} disabled={cargando || Boolean(operacion)}
-                      onClick={() => void modificar(invitacion.id)}>
+                    <button type="button" className="gym-button" disabled={cargando || Boolean(operacion)}
+                      onClick={() => { setError(""); setRevocar(invitacion.id); }}>
                       {operacion === invitacion.id ? "Revocando…" : "Revocar"}
                     </button>
                   )}
@@ -177,6 +197,5 @@ export default function InvitacionesSedeTab({ gymSlug, nombreSede }) {
           </ul>
         )}
       </section>
-    </div>
-  );
+    </div>;
 }
