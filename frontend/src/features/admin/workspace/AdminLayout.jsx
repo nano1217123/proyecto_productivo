@@ -11,6 +11,8 @@ import AdminClients from "./AdminClients";
 import AdminHome from "./AdminHome";
 import { Feedback, PageHeading } from "./AdminUI";
 import AdminShell from "./AdminShell";
+import SuperReports from "./SuperReports";
+import SuperReviews from "./SuperReviews";
 import SuperClients from "./SuperClients";
 import SuperAdministrators from "./SuperAdministrators";
 import SuperHome, { SuperProfile } from "./SuperHome";
@@ -27,6 +29,11 @@ function renderWorkspace(context, children) {
     }
     if (context.path === "/dashboard" && context.section === "perfil") return <SuperProfile {...context} />;
     if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages global />;
+    if (context.path === "/dashboard/resenas") return <SuperReviews catalog={context.catalog} />;
+    if (context.path === "/dashboard/reportes") return <SuperReports key={context.params.toString()} {...context} />;
+    if (context.path === "/dashboard/pagos" || context.path.startsWith("/dashboard/pagos/")) return <main>
+      <PageHeading title="Suscripción y pagos" description="Esta sección está disponible para los perfiles autorizados a gestionar sus pagos." />
+    </main>;
     return children;
   }
   if (context.path === "/dashboard" && context.section === "") {
