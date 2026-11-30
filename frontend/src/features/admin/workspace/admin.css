@@ -256,3 +256,6 @@
 .super-shell .gym-dialog .gym-account-search button { border: 1px solid var(--green); }
 .super-shell .gym-dialog .gym-account-search button:hover:not(:disabled) { background: var(--lime); }
 .super-shell .gym-content main > .gym-stack { scroll-margin-top: 16px; }
+/* Registro de pagos y vigencias del super_admin: mismo ancho que el flujo de reportes; las tablas se desplazan dentro. */
+.super-payments-registry { margin-top: 24px; overflow: hidden; }
+.super-payments-registry table { font-size: .85rem; }

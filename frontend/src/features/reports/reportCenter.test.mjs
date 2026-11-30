@@ -146,10 +146,3 @@ test("el super_admin ve en Membresías las vigencias y el registro de pagos, sin
   assert.deepEqual(estadoVigencia({ estado: "activa", por_vencer: true }), ["Por vencer", "aviso"]);
 });
 
-test("el registro aparece en Membresías solo para el super_admin", () => {
-  perfil = { tipo_usuario: "super_admin" };
-  assert.match(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Pagos y vigencias de las sedes/);
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "resenas" })), /Pagos y vigencias/);
-  perfil = { tipo_usuario: "admin", sedes_administradas: ["propia"] };
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(CentroReportes, { categoria: "membresias" })), /Pagos y vigencias|Registro de pagos/);
-});

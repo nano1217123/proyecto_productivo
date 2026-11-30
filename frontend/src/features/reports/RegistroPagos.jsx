@@ -19,7 +19,7 @@ export function estadoVigencia(sede) {
 }
 
 function Etiqueta({ texto, tono }) {
-  return <span className={`inline-block rounded border px-2 py-0.5 text-xs font-extrabold ${TONOS[tono]}`}>{texto}</span>;
+  return <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 text-xs font-extrabold ${TONOS[tono]}`}>{texto}</span>;
 }
 
 function textoDias(sede) {
@@ -34,7 +34,7 @@ function Pagador({ pagador }) {
 
 // Vigencias por sede y registro de pagos del super_admin (solo lectura: no
 // inicia ni concilia pagos). `iniciales` evita las consultas (pruebas).
-export default function RegistroPagos({ iniciales }) {
+export default function RegistroPagos({ iniciales, className = "mt-6 border-t border-[#ffffff19] pt-5" }) {
   const id = useId();
   const [vigencias, setVigencias] = useState(iniciales?.vigencias ?? null);
   const [registro, setRegistro] = useState(iniciales?.registro ?? null);
@@ -68,7 +68,7 @@ export default function RegistroPagos({ iniciales }) {
   }
 
   return (
-    <section aria-labelledby={id + "-titulo"} className="mt-6 border-t border-[#ffffff19] pt-5">
+    <section aria-labelledby={id + "-titulo"} className={`min-w-0 max-w-full ${className}`}>
       <h3 id={id + "-titulo"} className="text-lg font-extrabold">Pagos y vigencias de las sedes</h3>
       <p className="mt-1 text-sm text-[var(--muted)]">Solo lectura. Los administradores pagan y consultan sus sedes desde Inicio → Suscripción. «Prueba» = Wompi Sandbox, sin cobro real.</p>
       {error && <p role="alert" className="mt-3 text-sm text-[#ff9898]">{error}</p>}

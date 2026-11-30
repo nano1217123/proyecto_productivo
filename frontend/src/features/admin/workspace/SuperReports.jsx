@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 import { EstadoDescarga } from "@/src/features/reports/ReportActions";
 import { crearDescargaResenas, obtenerReporteMembresias, obtenerReporteResenas } from "@/src/features/reviews/api/reviewsReportApi";
+import RegistroPagos from "@/src/features/reports/RegistroPagos";
 import { Feedback, PageHeading } from "./AdminUI";
 
 const scopes = [
@@ -104,5 +105,7 @@ export default function SuperReports({ catalog, params }) {
       </div>
       <EstadoDescarga resultado={status} />
     </form>
+    {/* Registro de pagos y vigencias por sede: solo lectura, sin acciones de pago. */}
+    {category === "membresias" && <RegistroPagos className="gym-card super-workflow super-payments-registry" />}
   </main>;
 }
