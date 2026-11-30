@@ -145,3 +145,6 @@
 .gym-exercise-photo { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--gym-field); }
 .gym-dialog figure { margin: 0; }
 .gym-dialog figure img { border-radius: 8px; max-height: 175px; }
+.gym-plan-price { font-size: 34px; font-weight: 800; }
+.gym-plan-price small { font-size: 15px; font-weight: 600; }
+.gym-payment { max-width: 720px; }

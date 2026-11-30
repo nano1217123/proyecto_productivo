@@ -54,14 +54,15 @@ function EstadoSede({ suscripcion }) {
 //
 // `embedded`: dentro de otra pantalla que ya tiene su <h1>/<h2>, los títulos
 // bajan un nivel.
-export default function PaymentOptions({ embedded = false }) {
+export default function PaymentOptions({ embedded = false, gymSlug }) {
   const { profile, loading } = useAuth();
   const rol = profile?.tipo_usuario;
+  const scoped = gymSlug !== undefined && rol === "admin";
   const autorizado = puedePagar(rol);
   const Titulo = embedded ? "h3" : "h2";
 
   const [opciones, setOpciones] = useState([]);
-  const [cargandoOpciones, setCargandoOpciones] = useState(false);
+  const [cargandoOpciones, setCargandoOpciones] = useState(true);
   const [recargas, setRecargas] = useState(0);
   const [error, setError] = useState("");
   // Opción elegida: se muestra el importe para confirmar. Todavía no existe
@@ -69,6 +70,7 @@ export default function PaymentOptions({ embedded = false }) {
   const [seleccion, setSeleccion] = useState(null);
   const [procesando, setProcesando] = useState(false);
   const [ultimaReferencia, setUltimaReferencia] = useState(null);
+  const [referenciaSede, setReferenciaSede] = useState(null);
   // Bloqueo síncrono contra dobles clics: el estado de React se aplica en
   // el siguiente render; el ref, de inmediato.
   const enviandoRef = useRef(false);
@@ -110,6 +112,15 @@ export default function PaymentOptions({ embedded = false }) {
   }, []);
 
   useEffect(() => {
+    if (!scoped || !ultimaReferencia) return;
+    const request = new AbortController();
+    paymentsApi.getPaymentStatus({ referencia: ultimaReferencia }, { signal: request.signal }).then(pago => {
+      if (!request.signal.aborted && pago?.gym_slug === gymSlug) setReferenciaSede(ultimaReferencia);
+    }).catch(() => {});
+    return () => request.abort();
+  }, [gymSlug, scoped, ultimaReferencia]);
+
+  useEffect(() => {
     if (loading || !autorizado) return;
     let cancelado = false;
 
@@ -117,6 +128,7 @@ export default function PaymentOptions({ embedded = false }) {
     paymentsApi
       .getOptions()
       .then((data) => {
+        data = scoped ? data.filter(option => option.gym_slug === gymSlug) : data;
         if (cancelado) return;
         // En el mismo render que la lista, para que el foco pueda volver a
         // un botón «Continuar» ya habilitado.
@@ -131,13 +143,13 @@ export default function PaymentOptions({ embedded = false }) {
           return vigente;
         });
       })
-      .catch((err) => !cancelado && setError(err.message))
+      .catch((err) => !cancelado && setError(scoped ? "No se pudieron consultar las opciones de la sede." : err.message))
       .finally(() => !cancelado && setCargandoOpciones(false));
 
     return () => {
       cancelado = true;
     };
-  }, [loading, autorizado, recargas]);
+  }, [loading, autorizado, recargas, scoped, gymSlug]);
 
   function elegir(opcion) {
     if (!opcion.disponible || procesando) return;
@@ -208,13 +220,16 @@ export default function PaymentOptions({ embedded = false }) {
     );
   }
 
+  const referenciaVisible = scoped ? referenciaSede : ultimaReferencia;
   return (
-    <div className="flex flex-col gap-4">
+    <div className={scoped ? "gym-stack-sm gym-payment" : "flex flex-col gap-4"}>
       {!seleccion && avisoError}
+      {scoped && !seleccion && error && <button type="button" className="gym-button" disabled={cargandoOpciones}
+        onClick={() => { setError(""); setRecargas(value => value + 1); }}>Reintentar consulta</button>}
 
       {seleccion && (
         <section
-          className={cardClass}
+          className={scoped ? "gym-card gym-stack-sm" : cardClass}
           aria-labelledby="confirmacion-pago-titulo"
           onKeyDown={(e) => {
             if (e.key === "Escape" && !procesando) {
@@ -317,7 +332,7 @@ export default function PaymentOptions({ embedded = false }) {
       {!seleccion && !cargandoOpciones && !error && opciones.length === 0 && (
         <div className={cardClass}>
           <p className="m-0 text-[#a9afa7]">
-            {rol === "admin"
+            {scoped ? "No hay opciones de pago disponibles para esta sede." : rol === "admin"
               ? "No tienes sedes asignadas, así que no hay suscripciones de sede para pagar. Pide a un super administrador que te asigne tu sede."
               : "No hay pagos disponibles para tu cuenta."}
           </p>
@@ -330,7 +345,7 @@ export default function PaymentOptions({ embedded = false }) {
           return (
             <article
               key={clave}
-              className={`${cardClass} flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-4`}
+              className={scoped ? "gym-card gym-card-accent gym-stack-sm" : `${cardClass} flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-4`}
             >
               <div>
                 <p className="m-0 mb-1.5 text-[11px] font-extrabold tracking-[1.8px] uppercase text-[#b56cff]">
@@ -339,7 +354,7 @@ export default function PaymentOptions({ embedded = false }) {
                 <Titulo className="m-0 text-xl">
                   {opcion.gym_slug ? nombreSede(opcion.gym_slug) : "Tu cuenta"}
                 </Titulo>
-                {opcion.disponible ? (
+                {scoped ? <p className="gym-plan-price">{formatearUsd(opcion.precio_usd_centavos)} <small>/ {nombrePeriodo(opcion.periodo)}</small></p> : opcion.disponible ? (
                   <p className="m-0 mt-2 text-2xl font-extrabold">
                     {formatearCop(opcion.monto_en_centavos)}{" "}
                     <span className="text-sm font-bold text-[#a9afa7]">
@@ -354,18 +369,22 @@ export default function PaymentOptions({ embedded = false }) {
                 )}
                 <p className="m-0 mt-1 text-xs text-[#a9afa7]">
                   {opcion.disponible
-                    ? `${formatearUsd(opcion.precio_usd_centavos)} · tasa de prueba 1 USD = ${formatearTasa(opcion.tasa_usd_cop)} COP`
+                    ? scoped ? `Valor en Wompi · ${formatearCop(opcion.monto_en_centavos)} ${opcion.moneda}` : `${formatearUsd(opcion.precio_usd_centavos)} · tasa de prueba 1 USD = ${formatearTasa(opcion.tasa_usd_cop)} COP`
                     : opcion.motivo_no_disponible || "Pago no disponible en este momento."}
                 </p>
                 {opcion.suscripcion && <EstadoSede suscripcion={opcion.suscripcion} />}
               </div>
+              {scoped && <div className="gym-stack-sm">
+                <p>Suscripción de la sede a J&J Gym para administrar clientes, reseñas y reportes desde la plataforma.</p>
+                <p>Proveedor de pago · Wompi</p>
+              </div>}
               <button
                 type="button"
                 ref={(nodo) => {
                   if (nodo) botonesContinuarRef.current.set(clave, nodo);
                   else botonesContinuarRef.current.delete(clave);
                 }}
-                className={primaryButton}
+                className={scoped ? "gym-button gym-primary" : primaryButton}
                 disabled={!opcion.disponible || cargandoOpciones}
                 onClick={() => elegir(opcion)}
                 aria-label={opcion.suscripcion
@@ -378,9 +397,9 @@ export default function PaymentOptions({ embedded = false }) {
           );
         })}
 
-      {!seleccion && ultimaReferencia && (
+      {!seleccion && referenciaVisible && (
         <Link
-          href={`/dashboard/pagos/resultado?referencia=${encodeURIComponent(ultimaReferencia)}`}
+          href={`/dashboard/pagos/resultado?referencia=${encodeURIComponent(referenciaVisible)}`}
           className={`self-start text-sm text-[#a9afa7] no-underline hover:text-[#f2f4ef] rounded-sm ${focusRing}`}
         >
           Consultar estado del pago

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import PaymentOptions from "@/src/features/payments/components/PaymentOptions";
 import AdminImages from "./AdminImages";
 import AdminReports from "./AdminReports";
 import AdminSite from "./AdminSite";
@@ -34,6 +35,13 @@ function renderWorkspace(context, children) {
       <main><PageHeading title="Mi sede" description="Consulta la información de tu gimnasio." /><Feedback title="Todavía no tienes sedes asignadas." /></main>;
   }
   if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages />;
+  if ((context.path === "/dashboard" && context.section === "suscripcion") || context.path === "/dashboard/pagos") {
+    return <main><PageHeading title="Suscripción y pagos" site={context.name}
+      description="Gestiona la suscripción de la sede a J&J Gym. Los clientes abonan su membresía directamente al gimnasio." />
+      {context.slug ? <PaymentOptions key={context.slug} gymSlug={context.slug} embedded /> :
+        <Feedback title="Todavía no tienes sedes asignadas." />}
+    </main>;
+  }
   return children;
 }
 
