@@ -265,6 +265,19 @@ export interface OpcionPago {
   moneda: typeof MONEDA_PAGOS;
   disponible: boolean;
   motivo_no_disponible: string | null;
+  // Ambiente de Wompi: "test" = Sandbox, pago de prueba sin cobro real.
+  ambiente: "test" | "prod";
   // Solo en opciones de sede: estado y vencimiento actuales.
   suscripcion?: Omit<SuscripcionSedeOutput, "periodo_pago">;
+  // Solo en opciones de sede: último intento de Wompi de la sede (null si no
+  // hay ninguno), para consultarlo o conciliarlo sin crear otro pago.
+  ultimo_pago?: UltimoPagoSede | null;
+}
+
+// Último intento de pago de una sede, sin datos de la transacción.
+export interface UltimoPagoSede {
+  referencia: string;
+  estado: EstadoPago;
+  creado_en: Date;
+  transaccion_registrada: boolean;
 }
