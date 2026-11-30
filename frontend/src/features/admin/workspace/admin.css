@@ -117,3 +117,11 @@
   .gym-table td { border: 0; }
   .gym-table td:first-child { grid-column: 1 / -1; padding-bottom: 0; }
 }
+.gym-stars { color: var(--lime); white-space: nowrap; letter-spacing: .08em; }
+.gym-rating-bar { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) 2rem; align-items: center; gap: 6px; }
+.gym-rating-bar meter { width: 100%; }
+.gym-rating-bar meter::-webkit-meter-optimum-value { background: var(--green); }
+.gym-rating-bar meter::-moz-meter-bar { background: var(--green); }
+.gym-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.gym-filters > label:first-child { flex: 1 1 180px; }
+.gym-review-comment { white-space: pre-wrap; }
