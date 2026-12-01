@@ -45,6 +45,21 @@ export function motivoSedeSinPruebas(politica: PoliticaPagosPrueba, gymSlug: str
     : `Los pagos de prueba solo están habilitados para la sede de demostración (${nombreSede(politica.sede)}).`;
 }
 
+// Pagos de prueba del plan particular (usuario_particular). En una base
+// compartida no hay una cuenta de demostración designada, así que fallan
+// cerrados: solo se admiten en una base aislada (local o la rama Neon de
+// ensayo autorizada). Mismo criterio de base aislada que las sedes.
+export const MOTIVO_PARTICULAR_BASE_COMPARTIDA =
+  "Los pagos de prueba de la suscripción personal están deshabilitados en esta base compartida: solo se admiten en una base aislada.";
+
+// null si el plan particular admite pagos de prueba; si no, el motivo.
+export function decidirPagosParticularesPrueba(
+  urlsBase: readonly (string | undefined)[],
+  endpointsEnsayo: readonly string[]
+): string | null {
+  return esBaseAislada(urlsBase, endpointsEnsayo) ? null : MOTIVO_PARTICULAR_BASE_COMPARTIDA;
+}
+
 export function describirPagosPrueba(politica: PoliticaPagosPrueba): string {
   if (politica.tipo === "todas") return "todas las sedes (base aislada)";
   if (politica.tipo === "una") return `solo la sede ${politica.sede}`;
