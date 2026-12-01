@@ -20,11 +20,13 @@ const groups = [
   ]],
   ["Gimnasio", [
     ["configuracion", "Información de sede", "house", base + "?seccion=configuracion"],
+    // Catálogo global: los cambios de imágenes se ven en todas las sedes.
+    ["imagenes", "Imágenes de ejercicios", "training", base + "?seccion=imagenes"],
   ]],
   ["Cuenta", [["suscripcion", "Suscripción y pagos", "card", base + "?seccion=suscripcion"]]],
 ];
-// El catálogo de ejercicios (y sus imágenes) es global: lo ven todas las sedes,
-// así que solo el super_admin lo gestiona, desde «Plataforma».
+// El catálogo de ejercicios (y sus imágenes) es global: lo ven todas las sedes.
+// El super_admin lo gestiona desde «Plataforma» y el admin desde «Gimnasio».
 export const globalGroups = [
   ["General", [["", "Inicio", "house", base]]],
   ["Administración", [

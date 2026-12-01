@@ -1,10 +1,10 @@
 # Quitar la imagen de un ejercicio
 
-Desde la pestaña «Imágenes de ejercicios» del panel, el super_admin puede quitar la imagen asignada a un ejercicio del catálogo. El ejercicio queda sin imagen y las pantallas muestran la imagen predeterminada.
+Desde la pestaña «Imágenes de ejercicios» del panel, un `admin` o el `super_admin` puede quitar la imagen asignada a un ejercicio del catálogo. El ejercicio queda sin imagen y las pantallas muestran la imagen predeterminada.
 
 ## Comportamiento
 
-- **Quién puede hacerlo:** solo `super_admin`, el mismo rol que sube y asigna imágenes. El catálogo es compartido, así que el cambio afecta a todas las sedes; por eso el `admin` de una sede no puede modificarlo (responde 403).
+- **Quién puede hacerlo:** `admin` y `super_admin`, los mismos roles que suben y asignan imágenes. El catálogo es compartido, así que el cambio afecta a todas las sedes; el panel lo advierte antes de confirmar.
 - **Qué cambia:** solo `ejercicios.imagen_url` del ejercicio indicado, que pasa a `NULL`.
 - **Qué no cambia:**
   - El archivo de Cloudinary se conserva.
@@ -21,7 +21,7 @@ Desde la pestaña «Imágenes de ejercicios» del panel, el super_admin puede qu
 |---|---|
 | `200 { message, imagenUrl: null }` | Se quitó la imagen. |
 | `400` | `id` no es un entero positivo, o falta `imagenActual`, no es texto o hay campos extra. |
-| `401` / `403` | Sin sesión, o el rol no es `super_admin` (incluye al `admin` de sede). |
+| `401` / `403` | Sin sesión (401), o el rol no es `admin` ni `super_admin` (403). |
 | `404` | El ejercicio no existe. |
 | `409 { message, imagenUrl }` | La imagen ya no es `imagenActual`. `imagenUrl` es la vigente (`null` si ya se quitó). |
 
