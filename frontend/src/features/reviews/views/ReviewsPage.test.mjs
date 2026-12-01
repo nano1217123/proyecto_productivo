@@ -294,24 +294,15 @@ test("un cliente sin sede ve el aviso aunque la URL indique una sede válida", a
   limpiar();
 });
 
-test("el particular selecciona una sede del catálogo y solo publica en una selección válida", async () => {
-  const perfil = { tipo_usuario: "usuario_particular" };
-  const limpiar = await montar(perfil, "sede-inexistente");
+test("el particular publica sobre J&J Gym sin selector de sedes", async () => {
+  const limpiar = await montar({ tipo_usuario: "usuario_particular" }, otraSede);
   const vista = renderizar();
-  const selector = buscar(vista, elemento => elemento.type === "select");
-  assert.equal(selector.props.value, "");
-  assert.equal(botonPublicar(vista), undefined);
-  assert.equal(getPublicReviews.mock.callCount(), 0);
-  selector.props.onChange({ target: { value: otraSede } });
-  assert.deepEqual(replace.mock.calls[0].arguments, ["/dashboard/resenas?gym=power-laureles&modo=casa"]);
-  limpiar();
-
-  const limpiarSeleccion = await montar(perfil, otraSede);
+  assert.ok(botonPublicar(vista));
+  assert.equal(buscar(vista, elemento => elemento.type === "select" && elemento.props.value === otraSede), undefined);
   await enviar(1);
-  assert.equal(createReview.mock.calls[0].arguments[0].gymSlug, otraSede);
-  assert.deepEqual(getPublicReviews.mock.calls.map(llamada => llamada.arguments), [[otraSede], [otraSede]]);
-  assert.equal(texto(renderizar(), "Reportes de reseñas"), undefined);
-  limpiarSeleccion();
+  assert.equal(createReview.mock.calls[0].arguments[0].gymSlug, undefined);
+  assert.deepEqual(getPublicReviews.mock.calls.map(llamada => llamada.arguments), [["__plataforma_jjgym__"], ["__plataforma_jjgym__"]]);
+  limpiar();
 });
 
 test("el administrador solo obtiene opciones asignadas y conserva acceso a sus reportes", async () => {

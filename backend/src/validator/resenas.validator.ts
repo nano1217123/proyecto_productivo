@@ -1,4 +1,5 @@
 ﻿// Validaciones de entrada para el módulo de reseñas.
+import { PLATAFORMA_RESENA } from "../lib/destinoResena.js";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { AppError } from "../errors/AppError.js";
@@ -90,10 +91,10 @@ function validarContenido({ calificacion, comentario }: Record<string, unknown>)
 
 export function parseCreateResenaBody(body: unknown): CreateResenaInput {
   const datos = leerDatosResena(body);
-  if (!esSedeValida(datos.gymSlug)) {
+  if (datos.gymSlug !== undefined && !esSedeValida(datos.gymSlug) && datos.gymSlug !== PLATAFORMA_RESENA) {
     throw new AppError(400, "El gimnasio seleccionado no es válido.");
   }
-  return { gymSlug: datos.gymSlug, ...validarContenido(datos) };
+  return { gymSlug: typeof datos.gymSlug === "string" ? datos.gymSlug : PLATAFORMA_RESENA, ...validarContenido(datos) };
 }
 
 export const validateUpdateResena: RequestHandler = (req, _res, next) => {

@@ -1,3 +1,4 @@
+import { PLATAFORMA_RESENA } from "../lib/destinoResena.js";
 import { AppError } from "../errors/AppError.js";
 import type { MotivoDenunciaResena, MotivoModeracionResena, Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
@@ -6,7 +7,7 @@ import { esSedeValida } from "../lib/sedes.js";
 const dias = (fecha: Date, cantidad: number) => new Date(fecha.getTime() + cantidad * 86_400_000);
 type Accion = "DERIVAR" | "RESOLVER" | "OCULTAR" | "RESTAURAR";
 type Decision = { accion: Accion; motivo: MotivoModeracionResena; revision: number | null };
-type ResenaBloqueada = { id: string; gymSlug: string; revision: number; visibilidad: "VISIBLE" | "OCULTA" };
+type ResenaBloqueada = { id: string; gymSlug: string; autor?: string; revision: number; visibilidad: "VISIBLE" | "OCULTA" };
 const resumenResena = { id: true, revision: true, visibilidad: true } as const;
 const lecturaModerador = { ...resumenResena, gymSlug: true, calificacion: true, comentario: true } as const;
 const resumenDenuncia = {
@@ -38,10 +39,11 @@ export function createModeracionResenasRepository(db: typeof prisma = prisma, re
         const rol = await leerRol(tx, actorId);
         if (rol !== "cliente" && rol !== "usuario_particular") throw new AppError(403, "No puedes reportar reseñas.");
         const [resena] = await tx.$queryRaw<ResenaBloqueada[]>`
-          SELECT id, gym_slug AS "gymSlug", revision, visibilidad FROM resenas
+          SELECT id, gym_slug AS "gymSlug", usuario_id AS autor, revision, visibilidad FROM resenas
           WHERE id = ${id}::uuid AND visibilidad = 'VISIBLE' FOR SHARE
         `;
-        if (!resena || !esSedeValida(resena.gymSlug)) throw new AppError(404, "Reseña no encontrada.");
+        if (!resena || (!esSedeValida(resena.gymSlug) && resena.gymSlug !== PLATAFORMA_RESENA)) throw new AppError(404, "Reseña no encontrada.");
+        if (resena.autor === actorId) throw new AppError(403, "No puedes denunciar tu propia reseña.");
         if (rol === "cliente") {
           const miembros = await tx.$queryRaw<{ id: string }[]>`
             SELECT id FROM miembros_sede
@@ -80,7 +82,7 @@ export function createModeracionResenasRepository(db: typeof prisma = prisma, re
       return db.$transaction(async tx => {
         const rol = await leerRol(tx, actorId);
         const global = rol === "super_admin";
-        if (!global && (rol !== "admin" || !gymSlug || historial || !await asignada(tx, actorId, gymSlug))) {
+        if (!global && (rol !== "admin" || !gymSlug || !esSedeValida(gymSlug) || historial || !await asignada(tx, actorId, gymSlug))) {
           throw new AppError(403, "No tienes permiso para consultar esta cola.");
         }
         const ahora = reloj();
@@ -147,7 +149,7 @@ export function createModeracionResenasRepository(db: typeof prisma = prisma, re
           where: { id: denunciaId }, select: { resenaId: true, gymSlug: true },
         }) : null;
         if (denunciaId && !original) throw new AppError(404, "Denuncia no encontrada.");
-        if (rol === "admin" && (!original || !await asignada(tx, actorId, original.gymSlug))) {
+        if (rol === "admin" && (!original || !esSedeValida(original.gymSlug) || !await asignada(tx, actorId, original.gymSlug))) {
           throw new AppError(404, "Denuncia no encontrada.");
         }
         const id = "resenaId" in destino ? destino.resenaId : original?.resenaId;
