@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { exercisesApi } from "@/src/features/exercises/api/exercisesApi";
 import { historyApi } from "@/src/features/training/api/historyApi";
 import { routinesApi } from "../api/routinesApi";
-import { emptyTrainingDay, exerciseType, fieldsFor, isPerDay, itemsForDay, routineUrl,
+import { DEFAULT_REPS, DEFAULT_SERIES, emptyTrainingDay, exerciseType, fieldsFor, isPerDay, itemsForDay, routineUrl,
   suggestedDay, todayWeekday, weekdays } from "../routineModel";
 
 const empty = { nombre: "", diaEtiqueta: "", descripcion: "", objetivo: "", notas: "", dias: [] };
@@ -37,8 +37,13 @@ function normalizeItem(item, key) {
   return { ...item, key, plan, timed };
 }
 
+// Ejercicio recién agregado: 3 series de 10 repeticiones cuando el tipo las
+// admite. Solo se aplica al agregar; nunca a configuraciones guardadas.
 function newItem(ejercicio, key, dia) {
-  return normalizeItem({ ...ejercicio, ejercicio_id: ejercicio.id, dia }, key);
+  const item = normalizeItem({ ...ejercicio, ejercicio_id: ejercicio.id, dia }, key);
+  if ("series" in item.plan) item.plan.series = DEFAULT_SERIES;
+  if ("repeticiones" in item.plan) item.plan.repeticiones = DEFAULT_REPS;
+  return item;
 }
 
 export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {

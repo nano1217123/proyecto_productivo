@@ -51,3 +51,16 @@ test("la última referencia y el récord usan series del mismo tipo", () => {
   assert.equal(reference.best, 25);
   assert.deepEqual(historyReference(history, 3, "fuerza"), { last: undefined, best: null });
 });
+
+test("un ejercicio agregado a la sesión empieza con 3 series de 10 repeticiones editables", async () => {
+  const { newSessionExercise, changeMeasure } = await import("./trainingSessionModel.js");
+  const fuerza = newSessionExercise(7, { nombre: "Press de banca", equipo: "Barra" });
+  assert.equal(fuerza.tipo, "fuerza");
+  assert.deepEqual(fuerza.series, Array.from({ length: 3 }, () => ({ repeticiones: 10, completada: false })));
+  assert.notEqual(fuerza.series[0], fuerza.series[1]);
+  assert.equal(changeMeasure(fuerza.series[0], "fuerza", "repeticiones", "12").repeticiones, 12);
+  const plancha = newSessionExercise(8, { nombre: "Plancha", equipo: "Peso corporal" });
+  assert.deepEqual(plancha.series, Array.from({ length: 3 }, () => ({ completada: false })));
+  const cardio = newSessionExercise(9, { nombre: "Caminadora", equipo: "Máquina" });
+  assert.equal(cardio.series.length, 1);
+});

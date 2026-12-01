@@ -53,6 +53,7 @@ export function routineUrl(gym, path = "") {
 // Rutinas organizadas por día. Cada ejercicio tiene «dia» (1 = lunes … 7 =
 // domingo). En las rutinas anteriores «dia» es null: el ejercicio aplica a
 // todos los días de entrenamiento («dias» de la rutina).
+export { DEFAULT_REPS, DEFAULT_SERIES } from "../training/hooks/trainingSessionModel.js";
 
 export function isPerDay(items) {
   return items.some((item) => item.dia != null);
