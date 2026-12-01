@@ -49,7 +49,7 @@ export default function AdminDashboardPage() {
         esAdmin={esAdmin}
       />
 
-      {dashboard.tabActiva === "imagenes" && dashboard.esSuperAdmin && (
+      {dashboard.tabActiva === "imagenes" && (
         // El catálogo de imágenes es compartido: no depende de la sede elegida.
         <ImagesTab />
       )}
