@@ -16,9 +16,9 @@ function presentar(rutina: Prisma.RutinaGetPayload<{ include: typeof include }>)
     id, nombre, dia_etiqueta: diaEtiqueta, descripcion, objetivo, notas, dias, archivada,
     actualizadoEn: actualizadoEn ?? creadoEn,
     total_ejercicios: rutina.rutinaEjercicios.length,
-    ejercicios: rutina.rutinaEjercicios.map(({ ejercicio, ejercicioId, orden, tipo, series, repeticiones,
+    ejercicios: rutina.rutinaEjercicios.map(({ ejercicio, ejercicioId, orden, dia, tipo, series, repeticiones,
       repeticionesMax, descanso, pesoKg, asistenciaKg, duracionSeg, distanciaKm, notas }) => ({
-      ejercicio_id: Number(ejercicioId), orden, nombre: ejercicio.nombre, grupo_nombre: ejercicio.grupoNombre,
+      ejercicio_id: Number(ejercicioId), orden, dia, nombre: ejercicio.nombre, grupo_nombre: ejercicio.grupoNombre,
       equipo: ejercicio.equipo, imagen_url: ejercicio.imagenUrl, video_url: ejercicio.videoUrl,
       musculo_principal: ejercicio.musculoPrincipal,
       plan: { tipo, series, repeticiones, repeticionesMax, descanso, pesoKg, asistenciaKg, duracionSeg, distanciaKm, notas },

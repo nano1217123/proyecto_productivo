@@ -12,6 +12,7 @@ export interface PlanRutinaEjercicio {
   distanciaKm?: number | null;
   notas?: string | null;
   descanso?: number | null;
+  dia?: number | null;
 }
 
 export interface CreateRutinaInput {

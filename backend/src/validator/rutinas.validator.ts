@@ -23,6 +23,8 @@ const planEjercicio = z.object({
   duracionSeg: z.number().int().min(1).max(86400).nullish(),
   distanciaKm: z.number().min(0).max(1000).nullish(),
   notas: texto(200),
+  // Día de la semana (1 = lunes … 7 = domingo). Sin día: aplica a todos.
+  dia: z.number().int().min(1).max(7).nullish(),
 }).strict().superRefine((plan, ctx) => {
   const reject = (message: string) => ctx.addIssue({ code: "custom", message });
   const { tipo, repeticiones, repeticionesMax, duracionSeg, pesoKg, asistenciaKg, distanciaKm } = plan;
@@ -60,15 +62,55 @@ const LIMITES = {
   nombreMax: 60,
   etiquetaMax: 40,
   maxEjercicios: 50,
+  // Rutinas por día: cada día respeta los límites de una sesión
+  // (30 ejercicios y 200 series) y la semana completa admite 7 × 30.
+  maxEjerciciosPorDia: 30,
+  maxSeriesPorDia: 200,
+  maxEjerciciosSemana: 210,
 } as const;
 
+const NOMBRES_DIA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+
+type Plan = z.infer<typeof planEjercicio> | null;
+
+// Reglas de las rutinas organizadas por día:
+// - cada ejercicio con día pertenece a un día de entrenamiento de la rutina;
+// - cada día de entrenamiento tiene al menos un ejercicio (los ejercicios sin
+//   día de las rutinas anteriores cuentan para todos los días);
+// - cada día cumple los límites de una sesión.
+function validarDias(planes: Plan[], dias: number[] | undefined) {
+  if (!planes.some((plan) => plan?.dia != null)) return;
+  if (planes.length > LIMITES.maxEjerciciosSemana) {
+    throw new AppError(400, `La rutina admite hasta ${LIMITES.maxEjerciciosSemana} ejercicios en la semana.`);
+  }
+  if (dias === undefined) throw new AppError(400, "Indica los días de entrenamiento de la rutina.");
+  const entrenamiento = new Set(dias);
+  for (const plan of planes) {
+    if (plan?.dia != null && !entrenamiento.has(plan.dia)) {
+      throw new AppError(400, `El ${NOMBRES_DIA[plan.dia - 1]} es día de descanso: quita sus ejercicios o márcalo como día de entrenamiento.`);
+    }
+  }
+  for (const dia of dias) {
+    const delDia = planes.filter((plan) => plan?.dia == null || plan.dia === dia);
+    if (!delDia.length) {
+      throw new AppError(400, `Agrega ejercicios al ${NOMBRES_DIA[dia - 1]} o márcalo como día de descanso.`);
+    }
+    if (delDia.length > LIMITES.maxEjerciciosPorDia) {
+      throw new AppError(400, `El ${NOMBRES_DIA[dia - 1]} admite hasta ${LIMITES.maxEjerciciosPorDia} ejercicios.`);
+    }
+    if (delDia.reduce((total, plan) => total + (plan?.series ?? 1), 0) > LIMITES.maxSeriesPorDia) {
+      throw new AppError(400, `El ${NOMBRES_DIA[dia - 1]} admite hasta ${LIMITES.maxSeriesPorDia} series.`);
+    }
+  }
+}
+
 // Convierte un valor a array de números positivos, o lanza AppError.
-function parseEjercicioIds(value: unknown): number[] {
+function parseEjercicioIds(value: unknown, porDia: boolean): number[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new AppError(400, "Agrega al menos un ejercicio a la rutina.");
   }
 
-  if (value.length > LIMITES.maxEjercicios) {
+  if (value.length > (porDia ? LIMITES.maxEjerciciosSemana : LIMITES.maxEjercicios)) {
     throw new AppError(
       400,
       `La rutina no puede tener más de ${LIMITES.maxEjercicios} ejercicios.`
@@ -126,24 +168,27 @@ export function parseCreateRutinaBody(body: unknown): CreateRutinaInput {
     etiquetaLimpia = limpio || null;
   }
 
-  const ids = parseEjercicioIds(ejercicioIds);
+  const porDia = Array.isArray(planes) && planes.some((plan) =>
+    typeof plan === "object" && plan !== null && (plan as Record<string, unknown>).dia != null);
+  const ids = parseEjercicioIds(ejercicioIds, porDia);
 
   const datos = leerSesion(metadata, body);
   const configuracion = planes === undefined ? undefined
     : leerSesion(z.array(planEjercicio.nullable()).length(ids.length), planes);
-  if (configuracion && configuracion.reduce((total, plan) => total + (plan?.series ?? 1), 0) > 200) {
+  if (configuracion && porDia) validarDias(configuracion, datos.dias);
+  else if (configuracion && configuracion.reduce((total, plan) => total + (plan?.series ?? 1), 0) > 200) {
     throw new AppError(400, "La rutina admite hasta 200 series.");
   }
 
   const actual = Object.hasOwn(body, "dias");
-  if (actual && (ids.length > 30 || configuracion?.some((plan) => {
+  if (actual && ((!porDia && ids.length > 30) || configuracion?.some((plan) => {
     if (!plan?.tipo) return true;
     if (plan.tipo !== "cardio" && plan.series == null) return true;
     if (plan.tipo === "movilidad") return plan.duracionSeg == null && plan.repeticiones == null;
     if (["cardio", "isometrico", "estiramiento"].includes(plan.tipo)) return plan.duracionSeg == null;
     return plan.repeticiones == null;
   }) || !configuracion)) {
-    throw new AppError(400, "Configura las series y las repeticiones o duración de cada ejercicio. El máximo es de 30 ejercicios.");
+    throw new AppError(400, `Configura las series y las repeticiones o duración de cada ejercicio. El máximo es de 30 ejercicios${porDia ? " por día" : ""}.`);
   }
 
   return {

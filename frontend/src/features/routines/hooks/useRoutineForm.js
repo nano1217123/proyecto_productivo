@@ -3,13 +3,14 @@ import { useRouter } from "next/navigation";
 import { exercisesApi } from "@/src/features/exercises/api/exercisesApi";
 import { historyApi } from "@/src/features/training/api/historyApi";
 import { routinesApi } from "../api/routinesApi";
-import { exerciseType, fieldsFor, routineUrl } from "../routineModel";
+import { emptyTrainingDay, exerciseType, fieldsFor, isPerDay, itemsForDay, routineUrl,
+  suggestedDay, todayWeekday, weekdays } from "../routineModel";
 
 const empty = { nombre: "", diaEtiqueta: "", descripcion: "", objetivo: "", notas: "", dias: [] };
 const payload = (info, items) => ({
   ...info,
   ejercicioIds: items.map((item) => item.ejercicio_id),
-  planes: items.map((item) => item.plan),
+  planes: items.map((item) => ({ ...item.plan, dia: item.dia ?? null })),
 });
 
 function fromTraining(session, catalog) {
@@ -36,12 +37,17 @@ function normalizeItem(item, key) {
   return { ...item, key, plan, timed };
 }
 
+function newItem(ejercicio, key, dia) {
+  return normalizeItem({ ...ejercicio, ejercicio_id: ejercicio.id, dia }, key);
+}
+
 export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
   const router = useRouter();
   const [catalogo, setCatalogo] = useState([]);
   const [cargandoDatos, setCargandoDatos] = useState(true);
   const [info, setInfo] = useState(empty);
   const [seleccionados, setSeleccionados] = useState([]);
+  const [diaActivo, setDiaActivo] = useState(() => todayWeekday());
   const [guardando, setGuardando] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -109,10 +115,13 @@ export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
         items = routine.ejercicios;
       } else if (history) {
         const session = history;
-        items = fromTraining(session, groups.flatMap((group) => group.ejercicios));
-        details = { ...empty, nombre: (session.nombre || "Entrenamiento").slice(0, 60), notas: session.notas || "" };
+        // La sesión guardada como rutina queda asignada al día actual.
+        const today = todayWeekday();
+        items = fromTraining(session, groups.flatMap((group) => group.ejercicios)).map((item) => ({ ...item, dia: today }));
+        details = { ...empty, nombre: (session.nombre || "Entrenamiento").slice(0, 60), notas: session.notas || "", dias: [today] };
       }
       const configured = items.map((item) => normalizeItem(item, ++sequence.current));
+      setDiaActivo(routine ? suggestedDay({ dias: details.dias, ejercicios: configured }) : todayWeekday());
       inicial.current = JSON.stringify(payload(details, configured));
       setInfo(details);
       setSeleccionados(configured);
@@ -126,11 +135,42 @@ export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
     setInfo((previous) => ({ ...previous, [field]: value }));
   }
 
+  // Agrega el ejercicio al día activo; un día de descanso pasa a ser de
+  // entrenamiento. Al sustituir se conserva el día del ejercicio reemplazado.
   function agregarEjercicio(ejercicio, replacing) {
-    const next = normalizeItem({ ...ejercicio, ejercicio_id: ejercicio.id }, ++sequence.current);
-    setSeleccionados((prev) => replacing == null
-      ? (prev.length < 30 && !prev.some((item) => item.ejercicio_id === ejercicio.id) ? [...prev, next] : prev)
-      : prev.map((item) => item.key === replacing ? next : item));
+    if (replacing != null) {
+      setSeleccionados((prev) => prev.map((item) => item.key === replacing
+        ? newItem(ejercicio, ++sequence.current, item.dia ?? null) : item));
+      return;
+    }
+    const delDia = itemsForDay(seleccionados, diaActivo);
+    if (delDia.length >= 30 || delDia.some((item) => item.ejercicio_id === ejercicio.id)) return;
+    const next = newItem(ejercicio, ++sequence.current, diaActivo);
+    setSeleccionados((prev) => [...prev, next]);
+    setInfo((previous) => previous.dias.includes(diaActivo) ? previous
+      : { ...previous, dias: [...previous.dias, diaActivo].sort((a, b) => a - b) });
+  }
+
+  // Marca un día como de entrenamiento o de descanso. Al pasar a descanso se
+  // quitan los ejercicios propios de ese día (con confirmación en la vista).
+  function marcarDia(dia, entrenamiento) {
+    setInfo((previous) => ({ ...previous, dias: entrenamiento
+      ? [...new Set([...previous.dias, dia])].sort((a, b) => a - b)
+      : previous.dias.filter((value) => value !== dia) }));
+    if (!entrenamiento) setSeleccionados((prev) => prev.filter((item) => item.dia !== dia));
+  }
+
+  // Copia los ejercicios sin día (rutinas anteriores) a cada día de
+  // entrenamiento, para editarlos por separado.
+  function repartirPorDias() {
+    if (!info.dias.length) return;
+    setSeleccionados((prev) => {
+      const comunes = prev.filter((item) => item.dia == null);
+      const propios = prev.filter((item) => item.dia != null);
+      return [...propios, ...info.dias.flatMap((dia) => comunes
+        .filter((item) => !propios.some((own) => own.dia === dia && own.ejercicio_id === item.ejercicio_id))
+        .map((item) => ({ ...item, dia, key: ++sequence.current, plan: { ...item.plan } })))];
+    });
   }
 
   function configurarEjercicio(key, field, value) {
@@ -160,12 +200,17 @@ export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
     setSeleccionados((prev) => prev.filter((item) => item.key !== key));
   }
 
-  function moverEjercicio(index, delta) {
+  // Mueve el ejercicio entre los del mismo día, sin mezclar días.
+  function moverEjercicio(key, delta) {
     setSeleccionados((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
+      const index = prev.findIndex((item) => item.key === key);
+      if (index < 0) return prev;
+      const grupo = prev.map((item, i) => [item, i]).filter(([item]) => (item.dia ?? null) === (prev[index].dia ?? null));
+      const posicion = grupo.findIndex(([, i]) => i === index);
+      const destino = grupo[posicion + delta]?.[1];
+      if (destino == null) return prev;
       const next = [...prev];
-      [next[index], next[target]] = [next[target], next[index]];
+      [next[index], next[destino]] = [next[destino], next[index]];
       return next;
     });
   }
@@ -176,6 +221,12 @@ export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
     setError("");
     if (!seleccionados.length) {
       setError("Agrega al menos un ejercicio a la rutina.");
+      return;
+    }
+    const vacio = emptyTrainingDay(info.dias, seleccionados);
+    if (vacio != null) {
+      setDiaActivo(vacio);
+      setError(`Agrega ejercicios al ${weekdays[vacio - 1].toLowerCase()} o márcalo como día de descanso.`);
       return;
     }
     const input = payload(info, seleccionados);
@@ -200,5 +251,6 @@ export function useRoutineForm(gym, rutinaId, copia, entrenamiento, enabled) {
 
   return { catalogo, cargandoDatos, info, changeInfo, seleccionados, guardando, error, loadError,
     retryLoad: () => setRetry((value) => value + 1), agregarEjercicio, quitarEjercicio, moverEjercicio,
-    configurarEjercicio, quitarCargasImportadas, guardarRutina };
+    configurarEjercicio, quitarCargasImportadas, guardarRutina, diaActivo, setDiaActivo, marcarDia, repartirPorDias,
+    porDia: isPerDay(seleccionados) };
 }

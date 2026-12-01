@@ -1,6 +1,7 @@
 import { modes, newExercise } from "../training/hooks/trainingSessionModel.js";
 
 export const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+export const dayInitials = ["L", "M", "X", "J", "V", "S", "D"];
 
 export const planFields = {
   series: { label: "Series", min: 1, max: 30 },
@@ -47,4 +48,40 @@ export function routineStats(items) {
 
 export function routineUrl(gym, path = "") {
   return `/dashboard/rutinas${path}?gym=${encodeURIComponent(gym)}`;
+}
+
+// Rutinas organizadas por día. Cada ejercicio tiene «dia» (1 = lunes … 7 =
+// domingo). En las rutinas anteriores «dia» es null: el ejercicio aplica a
+// todos los días de entrenamiento («dias» de la rutina).
+
+export function isPerDay(items) {
+  return items.some((item) => item.dia != null);
+}
+
+export function itemsForDay(items, day) {
+  return items.filter((item) => item.dia == null || item.dia === day);
+}
+
+export function todayWeekday(now = new Date()) {
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Bogota" }).format(now);
+  return ((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+}
+
+// Día que se muestra o se propone al iniciar: hoy si tiene ejercicios; si no,
+// el siguiente día de entrenamiento de la semana.
+export function suggestedDay(routine, today = todayWeekday()) {
+  const items = routine.ejercicios ?? [];
+  const training = (day) => routine.dias.includes(day) && itemsForDay(items, day).length > 0;
+  if (!isPerDay(items)) return routine.dias.includes(today) ? today : routine.dias[0] ?? today;
+  for (let offset = 0; offset < 7; offset++) {
+    const day = ((today - 1 + offset) % 7) + 1;
+    if (training(day)) return day;
+  }
+  return today;
+}
+
+// Primer día de entrenamiento sin ejercicios (incumple la regla del backend).
+export function emptyTrainingDay(dias, items) {
+  if (!isPerDay(items)) return null;
+  return dias.find((day) => !itemsForDay(items, day).length) ?? null;
 }
