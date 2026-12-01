@@ -123,12 +123,13 @@ export function AuthProvider({ children }) {
     return result;
   }
 
-  function loginWithGoogle(gym) {
+  // destino "invitacion": al terminar, el backend vuelve a /invitaciones.
+  function loginWithGoogle(gym, { destino } = {}) {
     try {
       if (gym) sessionStorage.setItem("jjgym:oauth:sede", gym);
       else sessionStorage.removeItem("jjgym:oauth:sede");
     } catch { /* sin almacenamiento */ }
-    window.location.href = "/api/auth/oauth/google";
+    window.location.href = destino === "invitacion" ? "/api/auth/oauth/google?destino=invitacion" : "/api/auth/oauth/google";
   }
 
   return (

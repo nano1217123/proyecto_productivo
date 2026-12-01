@@ -4,13 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
-import { useInvitacionPendiente } from "./InvitacionContext";
+import { AuthGoogleButton } from "@/src/features/auth/components/AuthSplitLayout";
+import { guardarInvitacionOAuth, tomarInvitacionOAuth, useInvitacionPendiente } from "./InvitacionContext";
 import { http } from "@/src/lib/api/httpClient";
 import styles from "./invitacion.module.css";
 
 const fecha = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "long", timeStyle: "short", timeZone: "America/Bogota",
 });
+
+const erroresGoogle = {
+  cancelled: "Cancelaste el acceso con Google. Puedes intentarlo de nuevo.",
+  invalid: "El acceso con Google expiró o no es válido. Inténtalo de nuevo.",
+  error: "No se pudo completar el acceso con Google. Inténtalo de nuevo.",
+};
 
 function mensaje(error) {
   if (error.status === 401) return "Tu sesión terminó. Inicia sesión para continuar.";
@@ -21,7 +28,7 @@ function mensaje(error) {
 
 export default function InvitacionPage() {
   const router = useRouter();
-  const { user, loading, sessionError, refreshProfile } = useAuth();
+  const { user, loading, sessionError, refreshProfile, loginWithGoogle } = useAuth();
   const { pendiente, setPendiente } = useInvitacionPendiente();
   const codigoPendiente = pendiente?.codigo;
   const [codigo, setCodigo] = useState("");
@@ -35,13 +42,13 @@ export default function InvitacionPage() {
   const contextoLeido = useRef(false);
   const confirmada = Boolean(user && confirmacion === user.idusuario);
 
-  const consultar = useCallback(async (valor) => {
+  const consultar = useCallback(async (valor, conservarError = false) => {
     if (solicitud.current) return;
     solicitud.current = true;
     setOcupado(true);
     setInvitacion(null);
     setConfirmacion(null);
-    setError("");
+    if (!conservarError) setError("");
     try {
       const resultado = await http.post("/api/invitaciones/consulta", { codigo: valor });
       setInvitacion(resultado.invitacion);
@@ -58,7 +65,15 @@ export default function InvitacionPage() {
       if (solicitud.current) return;
       const url = new URL(window.location.href);
       const codigoEnlace = new URLSearchParams(url.hash.slice(1)).get("codigo");
-      const inicial = codigoEnlace ?? (contextoLeido.current ? null : codigoPendiente);
+      // Vuelta de Google: recupera el código guardado antes de salir del sitio.
+      const oauth = url.searchParams.get("oauth");
+      const codigoGoogle = contextoLeido.current ? null : tomarInvitacionOAuth();
+      if (oauth && oauth !== "ok") {
+        url.searchParams.delete("oauth");
+        window.history.replaceState(window.history.state, "", url);
+        setError(erroresGoogle[oauth] ?? erroresGoogle.error);
+      }
+      const inicial = codigoEnlace ?? (contextoLeido.current ? null : codigoPendiente ?? codigoGoogle);
       contextoLeido.current = true;
       if (codigoEnlace !== null) {
         url.hash = "";
@@ -68,7 +83,7 @@ export default function InvitacionPage() {
       }
       if (inicial == null) return;
       setCodigo(inicial);
-      void consultar(inicial.trim());
+      void consultar(inicial.trim(), Boolean(oauth && oauth !== "ok"));
     }
     cargarCodigo();
     window.addEventListener("hashchange", cargarCodigo);
@@ -181,6 +196,13 @@ export default function InvitacionPage() {
                 {loginAbierto && (
                   <button type="button" onClick={() => void refreshProfile()}>Ya inicié sesión</button>
                 )}
+                <div className={styles.google}>
+                  <AuthGoogleButton onClick={() => {
+                    guardarInvitacionOAuth(codigo.trim());
+                    loginWithGoogle(null, { destino: "invitacion" });
+                  }} />
+                  <p>Inicia sesión o crea tu cuenta con Google. Al volver, confirma la vinculación a la sede.</p>
+                </div>
               </>
             )}
           </div>

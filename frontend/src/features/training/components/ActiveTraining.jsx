@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import TrainingCatalogDialog from "./TrainingCatalogDialog";
 import TrainingExerciseCard from "./TrainingExerciseCard";
 import { useRestTimer } from "../hooks/useRestTimer";
-import { formatTime, historyReference, newExercise, sessionStats } from "../hooks/trainingSessionModel";
+import { formatTime, historyReference, newSessionExercise, sessionStats } from "../hooks/trainingSessionModel";
 
 function ElapsedTime({ start }) {
   const [now, setNow] = useState(() => Date.now());
@@ -137,15 +137,26 @@ export default function ActiveTraining({ draft, edit, close, catalog, catalogErr
         </div>
       </fieldset>
       {picker && <TrainingCatalogDialog catalog={catalog} single={picker.index !== null} onClose={() => setPicker(null)}
+        limit={Math.max(1, 30 - stats.exercises)}
         onSelect={(selected) => {
-          const replacements = selected.map((exercise) => newExercise(exercise.id, exercise));
+          const replacements = selected.map((exercise) => newSessionExercise(exercise.id, exercise));
           if (picker.index !== null) {
             if (contenido.ejercicios[picker.index].series.some((set) => set.completada) &&
               !window.confirm("¿Reemplazar el ejercicio y descartar sus series realizadas?")) return;
             updateExercises((list) => list.map((item, i) => i === picker.index ? replacements[0] : item));
           } else {
             if (!stats.exercises) setExpanded(0);
-            updateExercises((list) => [...list, ...replacements.slice(0, Math.min(30 - list.length, 200 - stats.total))]);
+            // Agrega los que caben en los límites de la sesión (30 ejercicios y 200 series).
+            updateExercises((list) => {
+              let series = list.reduce((sum, item) => sum + item.series.length, 0);
+              const added = [];
+              for (const item of replacements) {
+                if (list.length + added.length >= 30 || series + item.series.length > 200) break;
+                series += item.series.length;
+                added.push(item);
+              }
+              return [...list, ...added];
+            });
           }
         }} />}
     </section>

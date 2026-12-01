@@ -247,8 +247,10 @@ test("CRUD de rutinas, idempotencia, archivo y fotografía independiente del ent
   assert.equal(snapshot.notas, input.notas);
   assert.equal(snapshot.ejercicios[0].objetivo.repeticiones_max, 12);
   assert.equal(snapshot.ejercicios[0].objetivo.peso_kg, 40);
-  assert.deepEqual(snapshot.ejercicios[0].series, Array.from({ length: 3 }, () => ({ completada: false })));
+  // Las series llegan precargadas con el objetivo (editables en la sesión).
+  assert.deepEqual(snapshot.ejercicios[0].series, Array.from({ length: 3 }, () => ({ repeticiones: 8, peso_kg: 40, completada: false })));
   assert.equal(snapshot.ejercicios[1].objetivo.duracion_seg, 600);
+  assert.deepEqual(snapshot.ejercicios[1].series, [{ duracion_seg: 600, distancia_km: 2, completada: false }]);
   await api("PUT", source, 200, { ...input, nombre: "Actualizada", ejercicioIds: [exerciseId], planes: [input.planes[0]] });
   assert.equal((await api("GET", source, 200)).rutina.ejercicios.length, 1);
   await api("DELETE", source, 200);
@@ -265,6 +267,79 @@ test("CRUD de rutinas, idempotencia, archivo y fotografía independiente del ent
   assert.equal(saved.sesion.ejercicios[0].objetivo.peso_kg, 40);
   assert.equal((await api("GET", copy, 200)).rutina.nombre, "Copia ajustada");
   assert.equal(await prisma.ejercicio.count({ where: { slug: exerciseSlug } }), 2);
+});
+
+test("rutinas organizadas por día: validación, compatibilidad y sesión del día elegido", async () => {
+  const [fuerza, cardio] = await prisma.ejercicio.findMany({ where: { slug: exerciseSlug }, orderBy: { id: "asc" } });
+  const pecho = Number(fuerza.id);
+  const bici = Number(cardio.id);
+  const plan = { tipo: "fuerza", series: 3, repeticiones: 10, descanso: 60 };
+  const input = {
+    nombre: "Semana dividida", dias: [1, 3], ejercicioIds: [pecho, bici, pecho],
+    planes: [{ ...plan, dia: 1 }, { tipo: "cardio", duracionSeg: 900, dia: 3 }, { ...plan, repeticiones: 12, dia: 3 }],
+  };
+  // Un ejercicio en un día de descanso, un día de entrenamiento sin ejercicios
+  // y un día fuera de rango se rechazan.
+  await api("POST", "/rutinas", 400, { ...input, dias: [1] });
+  await api("POST", "/rutinas", 400, { ...input, dias: [1, 3, 5] });
+  await api("POST", "/rutinas", 400, { ...input, planes: [{ ...plan, dia: 8 }, input.planes[1], input.planes[2]] });
+  await api("POST", "/rutinas", 400, { ...input, dias: undefined });
+  // Límite por día: 31 ejercicios el mismo día.
+  await api("POST", "/rutinas", 400, { nombre: "Excesiva", dias: [2], ejercicioIds: Array(31).fill(pecho),
+    planes: Array(31).fill({ ...plan, series: 1, dia: 2 }) });
+  // El límite de 30 ejercicios se aplica por día, no a la semana.
+  const semana = await api("POST", "/rutinas", 201, { nombre: "Semana completa", dias: [1, 2], ejercicioIds: Array(40).fill(pecho),
+    planes: Array.from({ length: 40 }, (_, i) => ({ ...plan, series: 1, dia: i < 20 ? 1 : 2 })) });
+  await api("DELETE", `/rutinas/${semana.id}`, 200);
+
+  const { id: rutinaId } = await api("POST", "/rutinas", 201, input);
+  const ruta = `/rutinas/${rutinaId}`;
+  const { rutina } = await api("GET", ruta, 200);
+  assert.deepEqual(rutina.ejercicios.map(({ ejercicio_id, dia }) => [ejercicio_id, dia]), [[pecho, 1], [bici, 3], [pecho, 3]]);
+
+  // Día de descanso y día inválido.
+  await api("POST", ruta + "/iniciar", 400, { id: randomUUID(), dia: 2 });
+  await api("POST", ruta + "/iniciar", 400, { id: randomUUID(), dia: 0 });
+  // El miércoles carga solo sus ejercicios, con las series precargadas.
+  const sesionId = randomUUID();
+  const { sesion } = await api("POST", ruta + "/iniciar", 200, { id: sesionId, dia: 3 });
+  assert.equal(sesion.sesion.nombre, "Semana dividida · Miércoles");
+  assert.deepEqual(sesion.sesion.ejercicios.map(({ ejercicio_id }) => ejercicio_id), [bici, pecho]);
+  assert.deepEqual(sesion.sesion.ejercicios[1].series, Array.from({ length: 3 }, () => ({ repeticiones: 12, completada: false })));
+  // Cambiar valores durante la sesión no altera la rutina original.
+  const contenido = structuredClone(sesion.sesion);
+  contenido.ejercicios[1].series[0] = { repeticiones: 15, peso_kg: 20, completada: true };
+  await api("PUT", `/entrenamientos/activa/${sesionId}`, 200, { revision: 0, contenido });
+  await api("POST", `/entrenamientos/activa/${sesionId}/finalizar`, 200, { revision: 1 });
+  assert.deepEqual((await api("GET", ruta, 200)).rutina, rutina);
+  const detalle = await api("GET", `/entrenamientos/${sesionId}`, 200);
+  assert.deepEqual(detalle.rutina, { id: rutinaId, nombre: "Semana dividida", dia: 3 });
+
+  // Una actualización sin «planes» conserva los días de cada ejercicio.
+  await api("PUT", ruta, 200, { nombre: "Renombrada", ejercicioIds: [pecho, bici, pecho] });
+  assert.deepEqual((await api("GET", ruta, 200)).rutina.ejercicios.map(({ dia }) => dia), [1, 3, 3]);
+
+  // Un ejercicio sin día no convierte un día de descanso en día de entrenamiento.
+  const soloLunes = await api("POST", "/rutinas", 201, { nombre: "Solo lunes", dias: [1], ejercicioIds: [pecho, bici],
+    planes: [{ ...plan, dia: 1 }, { tipo: "cardio", duracionSeg: 600 }] });
+  await api("POST", `/rutinas/${soloLunes.id}/iniciar`, 400, { id: randomUUID(), dia: 2 });
+  const lunes = randomUUID();
+  const inicioLunes = await api("POST", `/rutinas/${soloLunes.id}/iniciar`, 200, { id: lunes, dia: 1 });
+  assert.equal(inicioLunes.sesion.sesion.nombre, "Solo lunes · Lunes");
+  assert.deepEqual(inicioLunes.sesion.sesion.ejercicios.map(({ ejercicio_id }) => ejercicio_id), [pecho, bici]);
+  await api("POST", `/entrenamientos/activa/${lunes}/cancelar`, 200, { revision: 0 });
+
+  // Compatibilidad: una rutina sin días por ejercicio carga todos sus
+  // ejercicios y no exige día, como antes.
+  const anterior = await api("POST", "/rutinas", 201, { nombre: "Anterior", dias: [2], ejercicioIds: [pecho, bici],
+    planes: [plan, { tipo: "cardio", duracionSeg: 600 }] });
+  const legado = randomUUID();
+  const inicio = await api("POST", `/rutinas/${anterior.id}/iniciar`, 200, { id: legado, dia: 5 });
+  assert.equal(inicio.sesion.sesion.nombre, "Anterior");
+  assert.equal(inicio.sesion.sesion.ejercicios.length, 2);
+  await api("POST", `/entrenamientos/activa/${legado}/cancelar`, 200, { revision: 0 });
+  await api("DELETE", `/rutinas/${anterior.id}`, 200);
+  await api("DELETE", ruta, 200);
 });
 
 test("historial paginado, calendario civil, corrección, comparación, repetición y marcas privadas", async () => {

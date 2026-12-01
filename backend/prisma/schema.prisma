@@ -136,6 +136,9 @@ model RutinaEjercicio {
   duracionSeg     Int? @map("duracion_seg")
   distanciaKm     Float? @map("distancia_km")
   notas           String?
+  // Día de la semana (1 = lunes … 7 = domingo). Null en las rutinas
+  // anteriores: el ejercicio aplica a todos los días de entrenamiento.
+  dia             Int?
   creadoEn    DateTime  @default(now()) @map("creado_en") @db.Timestamptz(6)
 
   ejercicio   Ejercicio @relation(fields: [ejercicioId], references: [id])

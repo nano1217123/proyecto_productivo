@@ -32,6 +32,19 @@ export function newExercise(ejercicioId, metadata) {
   return { ejercicio_id: Number(ejercicioId), tipo, descanso: 60, notas: "", series: [{ completada: false }] };
 }
 
+// Valores iniciales al agregar un ejercicio durante un entrenamiento: 3 series
+// de 10 repeticiones cuando el tipo las admite (el cardio, una sola serie).
+// Son editables y se pueden agregar o quitar series.
+export const DEFAULT_SERIES = 3;
+export const DEFAULT_REPS = 10;
+
+export function newSessionExercise(ejercicioId, metadata) {
+  const item = newExercise(ejercicioId, metadata);
+  const set = modes[item.tipo].fields.includes("repeticiones") ? { repeticiones: DEFAULT_REPS } : {};
+  const count = item.tipo === "cardio" ? 1 : DEFAULT_SERIES;
+  return { ...item, series: Array.from({ length: count }, () => ({ ...set, completada: false })) };
+}
+
 export function validSet(tipo, serie) {
   if (tipo === "movilidad") return (serie.repeticiones != null) !== (serie.duracion_seg != null);
   return modes[tipo].fields.every((field) => field === "distancia_km" || serie[field] != null);

@@ -62,7 +62,7 @@ mock.module(new URL("../src/lib/prisma.ts", import.meta.url).href, {
 });
 
 const { login, refresh, logout } = await import("../src/controller/auth.controller.js");
-const { googleCallback } = await import("../src/controller/oauth.controller.js");
+const { googleCallback, googleStart } = await import("../src/controller/oauth.controller.js");
 const { oauthService } = await import("../src/service/oauth.service.js");
 const { getPerfil } = await import("../src/controller/perfil.controller.js");
 const { requireAuth } = await import("../src/middleware/auth.middleware.js");
@@ -78,6 +78,7 @@ app.post("/auth/login", login);
 app.post("/auth/refresh", refreshLimiter, refresh);
 app.post("/auth/logout", logout);
 app.get("/oauth/callback", googleCallback);
+app.get("/oauth/start", googleStart);
 app.get("/perfil", requireAuth, getPerfil);
 app.get("/admin", requireAuth, requireRole("admin", "super_admin"), (_req, res) => res.sendStatus(204));
 app.get("/super", requireAuth, requireRole("super_admin"), (_req, res) => res.sendStatus(204));
@@ -164,6 +165,31 @@ test("el callback OAuth elimina inmediatamente ambas cookies temporales", async 
   assert.equal(result.status, 302);
   assert.equal(new URL(result.headers.get("location")!).search, "?oauth=cancelled");
   const cookies = result.headers.getSetCookie();
-  assert.equal(cookies.length, 2);
+  assert.equal(cookies.length, 3);
   assert.ok(cookies.every((c) => c.includes("Expires=Thu, 01 Jan 1970") && !c.includes("Max-Age")));
+});
+
+test("el flujo OAuth iniciado desde una invitación vuelve a la invitación", async () => {
+  const start = await request("/oauth/start?destino=invitacion", { redirect: "manual" });
+  assert.equal(start.status, 302);
+  const destino = start.headers.getSetCookie().find((c) => c.startsWith("oauth_destino="));
+  assert.ok(destino?.startsWith("oauth_destino=invitacion;") && destino.includes("HttpOnly"));
+  for (const [error, search] of [["access_denied", "?oauth=cancelled"], ["", "?oauth=invalid"]]) {
+    const result = await request(`/oauth/callback${error ? `?error=${error}` : ""}`,
+      { redirect: "manual", headers: { cookie: "oauth_destino=invitacion" } });
+    const location = new URL(result.headers.get("location")!);
+    assert.equal(location.origin + location.pathname, "https://frontend.example/invitaciones");
+    assert.equal(location.search, search);
+  }
+});
+
+test("el destino OAuth solo admite valores conocidos y se limpia en cada inicio", async () => {
+  const start = await request("/oauth/start?destino=https%3A%2F%2Fevil.example", { redirect: "manual" });
+  const destino = start.headers.getSetCookie().find((c) => c.startsWith("oauth_destino="));
+  assert.ok(destino?.includes("Expires=Thu, 01 Jan 1970"));
+  for (const valor of ["https://evil.example", "dashboard", "%2Finvitaciones"]) {
+    const result = await request("/oauth/callback?error=access_denied",
+      { redirect: "manual", headers: { cookie: `oauth_destino=${valor}` } });
+    assert.equal(result.headers.get("location"), "https://frontend.example/login?oauth=cancelled");
+  }
 });

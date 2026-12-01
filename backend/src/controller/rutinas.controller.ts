@@ -71,11 +71,15 @@ export const changeArchive: RequestHandler = asyncHandler(async (req, res) => {
 
 export const startRoutine: RequestHandler = asyncHandler(async (req, res) => {
   const rutinaId = leerSesion(idSesion, req.params.id);
-  const { id } = leerSesion(z.object({ id: idSesion }).strict(), req.body);
+  const { id, dia: diaSolicitado } = leerSesion(z.object({
+    id: idSesion,
+    dia: z.number().int().min(1).max(7).optional(),
+  }).strict(), req.body);
   const usuarioId = req.userId!;
   const sesion = await sesionesEntrenamiento.iniciar(usuarioId, id, async () => {
     const rutina = await rutinasService.getById(rutinaId, usuarioId);
-    return { contenido: rutinaSesion(rutina), origen: { id: rutinaId, nombre: rutina.nombre } };
+    const { contenido, dia } = rutinaSesion(rutina, diaSolicitado);
+    return { contenido, origen: { id: rutinaId, nombre: rutina.nombre, ...(dia == null ? {} : { dia }) } };
   });
   res.json({ sesion });
 });
