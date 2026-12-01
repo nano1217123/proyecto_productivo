@@ -64,6 +64,7 @@
 .brand {
   display: grid;
   align-items: center;
+  isolation: isolate;
   padding: 42px 0;
   text-align: center;
   background: radial-gradient(ellipse at 50% 48%, #1b1629, #13111c 74%);
@@ -83,7 +84,8 @@
   max-width: min(560px, max(340px, calc(100svh - 270px)));
   height: auto;
   object-fit: contain;
-  /* Feather the dark canvas at its perimeter while keeping the entire emblem visible. */
+  /* Let the panel show through the dark canvas around the emblem. */
+  mix-blend-mode: lighten;
   mask-image:
     linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
     linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
@@ -269,7 +271,7 @@
   .formPanel,
   .shell { display: contents; }
   .layout .back { justify-self: start; margin-bottom: 0; }
-  .brand { order: 1; padding: 3px 0 12px; border: 0; background: none; }
+  .brand { order: 1; padding: 3px 0 12px; border: 0; background: var(--surface); }
   .brandCopy { display: none; }
   .logo { width: 144px; }
   .content { order: 2; min-width: 0; }
