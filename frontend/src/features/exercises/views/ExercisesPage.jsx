@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { muscleGroups } from "../lib/muscleGroups";
+import { groupCoverStyle } from "../lib/groupCovers";
 import { ExerciseListSkeleton } from "@/src/components/ui/Skeleton";
 import ModeBadge from "@/src/components/ui/ModeBadge";
 
@@ -42,6 +43,7 @@ export default function ExercisesPage({ gym = "jj-poblado" }) {
         <Link
           className="relative min-h-[175px] flex flex-col justify-end p-5 overflow-hidden border border-[#41433f] rounded-lg bg-[#212320] text-[#f2f4ef] no-underline transition hover:border-[#b56cff] hover:bg-[#292b28] hover:-translate-y-[3px] [&>*]:relative [&>*]:z-[1] [&_span]:absolute [&_span]:top-[19px] [&_span]:left-5 [&_span]:text-[11px] [&_span]:font-extrabold [&_span]:tracking-widest [&_span]:text-[#b56cff] [&_h2]:m-0 [&_h2]:text-[23px] [&_h2]:tracking-[-.5px] [&_p]:m-[6px_0_0] [&_p]:text-xs [&_p]:text-[#a9afa7] [&_b]:absolute [&_b]:right-[18px] [&_b]:bottom-[18px] [&_b]:text-xl [&_b]:text-[#b56cff]"
           key={group.slug}
+          style={groupCoverStyle(group.slug)}
           href={`/dashboard/ejercicios/${group.slug}?gym=${encodeURIComponent(gym)}${modoQuery}`}
         >
           <span>{String(index + 1).padStart(2, "0")}</span>
