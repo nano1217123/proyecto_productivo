@@ -459,6 +459,58 @@ test("el flujo del usuario particular no cambia", async () => {
   assert.equal(await prisma.suscripcionSedePeriodo.count(), antes);
 });
 
+test("base compartida con fit-belen: el plan particular de Sandbox no se cobra ni se aprueba; Fit Lab Belén sí", async () => {
+  // Mismo PostgreSQL y mismo Wompi simulado, pero con la configuración que
+  // tendría el backend publicado (base compartida, WOMPI_SEDE_PRUEBAS=fit-belen).
+  const { createPagosService } = await import("../src/service/pagos.service.js");
+  const { pagosRepository } = await import("../src/repositories/pagos.repository.js");
+  const { wompiConfig } = await import("../src/config/wompi.js");
+  const { MOTIVO_PARTICULAR_BASE_COMPARTIDA } = await import("../src/lib/pagosPrueba.js");
+  assert.equal(wompiConfig.motivoParticularSinPruebas, null, "esta base es aislada");
+  const compartido = createPagosService(pagosRepository, {
+    ...wompiConfig, pagosPrueba: { tipo: "una", sede: SEDE_B }, motivoParticularSinPruebas: MOTIVO_PARTICULAR_BASE_COMPARTIDA,
+  });
+  const aprobadosPersonales = () => prisma.pagoIntento.count({ where: { usuarioId: cuentas.particular, plan: "suscripcion_particular", estado: "APROBADO" } });
+  const intentosPersonales = () => prisma.pagoIntento.count({ where: { usuarioId: cuentas.particular } });
+
+  // Un intento particular creado antes (con la base aislada) que Wompi aprueba después.
+  const { pago: anterior } = await checkout("particular", null, MONTO_PARTICULAR);
+  const tx = transaccion(anterior.referencia, "APPROVED", new Date(AHORA), { amount_in_cents: MONTO_PARTICULAR });
+  const [intentosAntes, aprobadosAntes] = [await intentosPersonales(), await aprobadosPersonales()];
+
+  // Opción no disponible y checkout 403 sin crear intentos.
+  const [opcion] = await compartido.listarOpciones(cuentas.particular, "usuario_particular");
+  assert.deepEqual([opcion.disponible, opcion.motivo_no_disponible], [false, MOTIVO_PARTICULAR_BASE_COMPARTIDA]);
+  await assert.rejects(compartido.iniciarCheckoutWompi(cuentas.particular, undefined, "usuario_particular", { gymSlug: null, montoEnCentavos: MONTO_PARTICULAR }),
+    { statusCode: 403, message: MOTIVO_PARTICULAR_BASE_COMPARTIDA });
+  assert.equal(await intentosPersonales(), intentosAntes, "el checkout bloqueado no crea un intento");
+
+  // El webhook y la conciliación rechazan la aprobación con 409 y no cambian nada.
+  const consultasAntes = llamadasWompi.length;
+  await assert.rejects(compartido.procesarEventoWompi(evento(tx) as never), { statusCode: 409, message: MOTIVO_PARTICULAR_BASE_COMPARTIDA });
+  await assert.rejects(compartido.conciliarPago(cuentas.particular, "usuario_particular", { referencia: anterior.referencia }),
+    { statusCode: 409, message: MOTIVO_PARTICULAR_BASE_COMPARTIDA });
+  const sigue = await pagoDb(anterior.referencia);
+  assert.deepEqual([sigue.estado, sigue.wompiTransaccionId, sigue.wompiEventoEn], ["PENDIENTE", null, null], "el intento no pasa a APROBADO");
+  assert.equal(await aprobadosPersonales(), aprobadosAntes, "el contador de pagos personales aprobados no aumenta");
+  assert.ok(llamadasWompi.slice(consultasAntes).every((l) => l.startsWith("GET /v1/transactions?")), "el webhook no llega a consultar la transacción");
+
+  // Fit Lab Belén sigue admitiendo pagos de prueba con esa configuración.
+  const periodosB = (await periodos(SEDE_B)).length;
+  const opcionB = (await compartido.listarOpciones(cuentas.adminB, "admin")).find((o) => o.gym_slug === SEDE_B)!;
+  assert.deepEqual([opcionB.disponible, opcionB.motivo_no_disponible], [true, null]);
+  const { pago: pagoB } = await compartido.iniciarCheckoutWompi(cuentas.adminB, undefined, "admin", { gymSlug: SEDE_B, montoEnCentavos: MONTO_SEDE });
+  const txB = transaccion(pagoB.referencia, "APPROVED", new Date(AHORA));
+  assert.equal((await compartido.procesarEventoWompi(evento(txB) as never)).resultado, "aplicado");
+  assert.equal((await pagoDb(pagoB.referencia)).estado, "APROBADO");
+  assert.equal((await periodos(SEDE_B)).length, periodosB + 1, "Fit Lab Belén recibe un período");
+
+  // Con la base aislada (configuración real de esta prueba) el mismo intento particular sí se aprueba.
+  assert.equal((await esperar(200, webhook(tx), "webhook particular en base aislada")).resultado, "aplicado");
+  assert.equal((await pagoDb(anterior.referencia)).estado, "APROBADO");
+  assert.equal(await aprobadosPersonales(), aprobadosAntes + 1);
+});
+
 test("simular pago aprobado (solo super_admin): misma lógica que Wompi y reprocesar la referencia no suma otro mes", async () => {
   const simular = (cuenta: Cuenta | null, body: unknown) => api("POST", "/pagos/simulacion/aprobar", cuenta, body);
   // El panel de pagos ya no anuncia la simulación a nadie.

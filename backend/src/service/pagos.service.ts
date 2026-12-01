@@ -163,6 +163,13 @@ export function createPagosService(
     return motivoSedeSinPruebas(config.pagosPrueba, gymSlug, (slug) => SEDES.find((s) => s.slug === slug)?.nombre ?? slug);
   }
 
+  // null si el plan particular admite pagos en el ambiente configurado; si
+  // no, el motivo. Con Sandbox y una base compartida no los admite.
+  function motivoParticularNoAdmitido(): string | null {
+    if (config.ambiente !== "test") return null;
+    return config.motivoParticularSinPruebas;
+  }
+
   function exigirRolPagador(rol: TipoUsuario): RolPagador {
     if (!esRolPagador(rol)) {
       throw new AppError(403, "Tu rol no puede realizar pagos de suscripción.");
@@ -248,6 +255,13 @@ export function createPagosService(
     if (sedeNoAdmitida) {
       console.warn(`${origen}: ${intento.referencia} es de ${intento.gymSlug}, que no admite pagos de prueba; no se aplica.`);
       throw new AppError(409, sedeNoAdmitida);
+    }
+    // Lo mismo para un pago particular de Sandbox con una base compartida
+    // (por ejemplo, un intento creado antes de esta restricción).
+    const particularNoAdmitido = intento.plan === "suscripcion_particular" ? motivoParticularNoAdmitido() : null;
+    if (particularNoAdmitido) {
+      console.warn(`${origen}: ${intento.referencia} es un pago particular de prueba con una base compartida; no se aplica.`);
+      throw new AppError(409, particularNoAdmitido);
     }
     // Un pago simulado no admite transacciones de Wompi.
     if (intento.proveedor !== "wompi") {
@@ -518,7 +532,10 @@ export function createPagosService(
           };
         });
       }
-      return [crearOpcion(null)];
+      // Plan particular: con Sandbox y una base compartida, no disponible.
+      const opcion = crearOpcion(null);
+      const particularNoAdmitido = opcion.disponible ? motivoParticularNoAdmitido() : null;
+      return [particularNoAdmitido ? { ...opcion, disponible: false, motivo_no_disponible: particularNoAdmitido } : opcion];
     },
 
     // Crea el intento de pago y devuelve la URL firmada del checkout de Wompi.
@@ -547,8 +564,9 @@ export function createPagosService(
         throw new AppError(400, "Tu suscripción es personal: no debes indicar una sede.");
       }
 
-      // Con Sandbox y una base compartida, solo la sede designada.
-      const noAdmitida = gymSlug ? motivoSedeNoAdmitida(gymSlug) : null;
+      // Con Sandbox y una base compartida, solo la sede designada y ningún
+      // pago particular.
+      const noAdmitida = gymSlug ? motivoSedeNoAdmitida(gymSlug) : motivoParticularNoAdmitido();
       if (noAdmitida) throw new AppError(403, noAdmitida);
 
       // Se cotiza antes de crear nada: con una tasa inválida no se guarda
