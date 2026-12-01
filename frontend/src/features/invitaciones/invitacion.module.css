@@ -59,3 +59,18 @@
 .confirmacion { display: flex; align-items: baseline; gap: 8px; }
 .confirmacion input { accent-color: var(--green); }
 .tarjeta .error { padding: 10px; border-radius: 8px; color: var(--danger); background: #351b1b; }
+
+/* Acceso con Google desde la invitación (mismo botón que login y registro). */
+.google { display: grid; }
+.google p { font-size: .85rem; }
+.tarjeta .google button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 48px;
+  border: 1px solid #555950;
+  background: transparent;
+  color: var(--ink);
+}
+.tarjeta .google button:hover:enabled { border-color: var(--green); background: var(--green-soft); }

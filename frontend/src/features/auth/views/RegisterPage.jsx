@@ -10,7 +10,7 @@ import { RecaptchaScript } from "../components/RecaptchaScript";
 import { useAuth } from "../context/AuthContext";
 import { useRegisterForm } from "../hooks/useRegisterForm";
 import AuthInput from "@/src/components/ui/AuthInput";
-import { useInvitacionPendiente } from "@/src/features/invitaciones/InvitacionContext";
+import { guardarInvitacionOAuth, useInvitacionPendiente } from "@/src/features/invitaciones/InvitacionContext";
 
 function RegisterForm() {
   const { loginWithGoogle } = useAuth();
@@ -53,6 +53,13 @@ function RegisterForm() {
             {submitting ? "Creando cuenta..." : <>Crear cuenta <AuthIcon name="arrow" /></>}
           </button>
         </form>
+      )}
+
+      {sedeInvitada && (
+        <AuthGoogleButton onClick={() => {
+          guardarInvitacionOAuth(pendiente.codigo);
+          loginWithGoogle(null, { destino: "invitacion" });
+        }} />
       )}
 
       {!conInvitacion && (
