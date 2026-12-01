@@ -93,7 +93,19 @@
   .gym-mobile-menu > nav { left: 0; width: min(280px, calc(100vw - 28px)); max-height: calc(100dvh - 86px); overflow: auto; }
   .gym-module { margin-right: auto; }
 }
-@media (max-width: 768px) { .gym-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Actividad de la sede: barras por semana (mismo patrón que .home-chart del inicio de usuario). */
+.gym-activity { display: grid; gap: 20px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+.gym-activity-total { display: flex; align-items: baseline; gap: 8px; }
+.gym-activity-total strong { font-size: 25px; }
+.gym-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.gym-chart li { display: grid; justify-items: center; gap: 6px; font-size: 13px; text-align: center; }
+.gym-chart-track { display: flex; align-items: end; width: 100%; height: 96px; border-bottom: 1px solid var(--gym-border); }
+.gym-chart-track span { width: 100%; border-radius: 6px 6px 0 0; background: var(--green); }
+.gym-chart small, .gym-activity-stats dt, .gym-activity-stats small { color: var(--muted); }
+.gym-activity-stats { display: grid; gap: 14px; margin: 0; }
+.gym-activity-stats dd { margin: 4px 0 0; font-size: 25px; font-weight: 700; }
+.gym-activity-stats small { font-size: 15px; font-weight: 400; }
+@media (max-width: 768px) { .gym-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gym-activity { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) {
   .gym-topbar { flex-wrap: wrap; }
   .gym-top-actions { flex: 1; flex-wrap: nowrap; }

@@ -352,3 +352,74 @@ test("revierte el consumo, el rol y el vínculo si falla la auditoría", async (
   assert.equal(reintento.status, 200);
   assert.deepEqual(await reintento.json(), { canje: { estado: "canjeada", gymSlug: "jj-poblado" } });
 });
+
+test("actividad de la sede: vinculaciones históricas e invitaciones de los últimos 30 días", async () => {
+  // fit-belen no se usa en el resto de este archivo: los conteos son exactos.
+  const ruta = "/sedes/fit-belen/actividad";
+  const admin = await crearCuenta("admin", { administra: "fit-belen", verificado: true });
+  const consultar = async (cookie = admin.cookie) => {
+    const respuesta = await request(ruta, "GET", cookie);
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.headers.get("cache-control"), "no-store");
+    return (await respuesta.json()).actividad;
+  };
+
+  // Acceso: sin sesión, admin de otra sede, cliente y particular.
+  assert.equal((await request(ruta, "GET")).status, 401);
+  for (const cookie of [
+    await cuenta("admin", "power-laureles"),
+    (await crearCuenta("cliente", { miembro: "fit-belen", verificado: true })).cookie,
+    await cuenta("usuario_particular"),
+  ]) {
+    assert.equal((await request(ruta, "GET", cookie)).status, 403);
+  }
+  assert.equal((await request("/sedes/no-existe/actividad", "GET", admin.cookie)).status, 404);
+
+  // Sin actividad.
+  const vacia = await consultar();
+  assert.equal(vacia.total_vinculaciones, 0);
+  assert.deepEqual(vacia.invitaciones, { creadas: 0, canjeadas: 0 });
+  assert.equal(vacia.zona_horaria, "America/Bogota");
+  assert.ok(vacia.semanas.length >= 5 && vacia.semanas.every(({ vinculaciones }: { vinculaciones: number }) => vinculaciones === 0));
+
+  // Una vinculación por el panel y otra por invitación.
+  const manual = await crearCuenta("usuario_particular", { verificado: true });
+  const vinculacion = await request("/sedes/fit-belen/clientes", "POST", admin.cookie, {
+    usuarioId: manual.idusuario, correo: `${manual.idusuario}@example.test`,
+  });
+  assert.equal(vinculacion.status, 201);
+  const invitar = async () => {
+    const respuesta = await request("/sedes/fit-belen/invitaciones", "POST", admin.cookie);
+    assert.equal(respuesta.status, 201);
+    return (await respuesta.json()).invitacion as { id: string; codigo: string };
+  };
+  const canjeada = await invitar();
+  await invitar();
+  const antigua = await invitar();
+  const invitado = await crearCuenta("usuario_particular", { verificado: true });
+  assert.equal((await canjear(canjeada.codigo, invitado.cookie)).status, 200);
+
+  // Fuera del período o de la sede: no cuentan.
+  const hace40Dias = new Date(Date.now() - 40 * 86_400_000);
+  await prisma.invitacionCliente.update({ where: { id: antigua.id }, data: { creadoEn: hace40Dias } });
+  await prisma.auditoriaRol.create({ data: {
+    usuarioId: manual.idusuario, accion: "vincular_cliente", rolAnterior: "usuario_particular", rolNuevo: "cliente",
+    gymSlugs: ["fit-belen"], origen: "api", creadoEn: hace40Dias,
+  } });
+  const otraSede = await crearCuenta("usuario_particular", { verificado: true });
+  const adminOtra = await crearCuenta("admin", { administra: "power-laureles", verificado: true });
+  assert.equal((await request("/sedes/power-laureles/clientes", "POST", adminOtra.cookie, {
+    usuarioId: otraSede.idusuario, correo: `${otraSede.idusuario}@example.test`,
+  })).status, 201);
+
+  // Una baja posterior no cambia el conteo histórico.
+  assert.equal((await request(`/sedes/fit-belen/clientes/${manual.idusuario}`, "DELETE", admin.cookie)).status, 200);
+  assert.equal(await prisma.miembroSede.count({ where: { gymSlug: "fit-belen" } }), 2);
+
+  const actividad = await consultar();
+  assert.equal(actividad.total_vinculaciones, 2);
+  assert.equal(actividad.semanas.reduce((total: number, { vinculaciones }: { vinculaciones: number }) => total + vinculaciones, 0), 2);
+  assert.deepEqual(actividad.invitaciones, { creadas: 2, canjeadas: 1 });
+  // El super_admin también puede consultarla.
+  assert.equal((await consultar((await crearCuenta("super_admin", { verificado: true })).cookie)).total_vinculaciones, 2);
+});

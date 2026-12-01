@@ -38,6 +38,17 @@ sedesRouter.delete(
   c.desvincularCliente
 );
 
+// Actividad de los últimos 30 días de una sede (inicio del administrador).
+// Misma autorización que el listado de clientes.
+sedesRouter.get(
+  "/:slug/actividad",
+  requireAuth,
+  requireRole("admin", "super_admin"),
+  gestionLimiter,
+  validateSedeParam,
+  c.actividadSede
+);
+
 // /api/gestion
 export const gestionRouter = Router();
 gestionRouter.use(requireAuth);

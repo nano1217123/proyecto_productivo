@@ -39,6 +39,13 @@ export function createGestionController(service: GestionService = gestionService
       return res.status(200).json({ clientes });
     }) satisfies RequestHandler,
 
+    // GET /api/sedes/:slug/actividad
+    actividadSede: asyncHandler(async (req, res) => {
+      const actividad = await service.actividadSede(actor(req), res.locals.gymSlug as string);
+      res.set("Cache-Control", "no-store");
+      return res.status(200).json({ actividad });
+    }) satisfies RequestHandler,
+
     // POST /api/sedes/:slug/clientes  { usuarioId, correo }
     vincularCliente: asyncHandler(async (req, res) => {
       const cuenta = await service.vincularCliente(actor(req), res.locals.gymSlug as string, res.locals.seleccion);

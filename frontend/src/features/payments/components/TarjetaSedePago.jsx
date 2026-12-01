@@ -9,6 +9,8 @@ import {
   nombrePeriodo,
   nombrePlan,
   nombreSede,
+  SIN_VENCIMIENTO,
+  vencimientoSuscripcion,
 } from "../lib/payments.js";
 import { cardClass, primaryButton, secondaryButton } from "../lib/estilos.js";
 
@@ -32,14 +34,12 @@ export function AvisoPagoPrueba({ id }) {
 // Estado de la suscripción de una sede: etiqueta y vencimiento.
 function EstadoSede({ suscripcion }) {
   const estado = estadoSuscripcion(suscripcion);
-  const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
   return (
     <p className="m-0 mt-2 flex flex-wrap items-center gap-2 text-xs text-[#a9afa7]">
       <span className={`px-2 py-0.5 rounded border font-extrabold tracking-wide ${TONOS[estado.tono]}`}>
         {estado.etiqueta}
       </span>
-      {vence && <span>{suscripcion.estado === "activa" ? `Vence el ${vence}` : `Venció el ${vence}`}</span>}
-      {!vence && <span>Aún no hay pagos aprobados para esta sede.</span>}
+      <span>{vencimientoSuscripcion(suscripcion) ?? SIN_VENCIMIENTO}</span>
     </p>
   );
 }
