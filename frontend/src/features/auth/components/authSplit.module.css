@@ -84,7 +84,10 @@
   height: auto;
   object-fit: contain;
   /* Feather the dark canvas at its perimeter while keeping the entire emblem visible. */
-  mask-image: radial-gradient(ellipse 71% 71% at center, #000 68%, transparent 100%);
+  mask-image:
+    linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
+    linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent);
+  mask-composite: intersect;
 }
 
 .brand h2 { margin: 0 0 9px; }
