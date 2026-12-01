@@ -19,6 +19,7 @@
 // en una base compartida.
 import { AppError } from "../errors/AppError.js";
 import { esSedeValida, SEDES } from "../lib/sedes.js";
+import { construirActividad, ventanaActividad, type ActividadSede } from "../lib/actividadSede.js";
 import {
   gestionRepository,
   type GestionRepository,
@@ -78,6 +79,14 @@ export function createGestionService(repository: GestionRepository = gestionRepo
     async listarClientes(actor: ActorGestion, gymSlug: string): Promise<ClienteSede[]> {
       await autorizarSede(actor, gymSlug);
       return repository.listarClientesDeSede(gymSlug);
+    },
+
+    // Actividad de los últimos 30 días (hora de Bogotá) para el inicio del
+    // administrador. Misma autorización que el listado de clientes.
+    async actividadSede(actor: ActorGestion, gymSlug: string, ahora = new Date()): Promise<ActividadSede> {
+      await autorizarSede(actor, gymSlug);
+      const ventana = ventanaActividad(ahora);
+      return construirActividad(ventana, await repository.actividadSede(gymSlug, ventana.inicio, ventana.fin));
     },
 
     async listarClientesSinSede(): Promise<ClienteSede[]> {

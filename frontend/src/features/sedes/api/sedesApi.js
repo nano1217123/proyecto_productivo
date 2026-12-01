@@ -29,6 +29,19 @@ export const sedesApi = {
     }
   },
 
+  // Actividad de los últimos 30 días (hora de Bogotá): vinculaciones por
+  // semana e invitaciones creadas y canjeadas. Solo el admin de la sede.
+  async getActividad(gymSlug) {
+    try {
+      const { actividad } = await http.get(
+        `/api/sedes/${encodeURIComponent(gymSlug)}/actividad`
+      );
+      return actividad;
+    } catch (err) {
+      throw withMessage(err, "No se pudo consultar la actividad de la sede.");
+    }
+  },
+
   async listarClientes(gymSlug) {
     try {
       const { clientes } = await http.get(

@@ -189,6 +189,26 @@ export function createGestionRepository(db: typeof prisma = prisma) {
       }, "el listado de clientes");
     },
 
+    // Actividad de la sede en [inicio, fin):
+    // - vinculaciones: altas registradas en auditoria_roles (vincular_cliente),
+    //   por el panel o por el canje de una invitación. Es un registro de solo
+    //   inserción, así que una baja posterior no cambia el conteo histórico.
+    // - invitaciones creadas en el período y cuántas de ellas se canjearon.
+    async actividadSede(gymSlug: string, inicio: Date, fin: Date) {
+      return ejecutar(async () => {
+        const periodo = { gte: inicio, lt: fin };
+        const [vinculaciones, invitacionesCreadas, invitacionesCanjeadas] = await Promise.all([
+          db.auditoriaRol.findMany({
+            where: { accion: "vincular_cliente", gymSlugs: { has: gymSlug }, creadoEn: periodo },
+            select: { creadoEn: true },
+          }),
+          db.invitacionCliente.count({ where: { gymSlug, creadoEn: periodo } }),
+          db.invitacionCliente.count({ where: { gymSlug, creadoEn: periodo, canjeadoEn: { not: null } } }),
+        ]);
+        return { vinculaciones: vinculaciones.map(({ creadoEn }) => creadoEn), invitacionesCreadas, invitacionesCanjeadas };
+      }, "la actividad de la sede");
+    },
+
     // Cuentas con rol cliente que aún no tienen sede registrada (por
     // ejemplo, creadas antes de existir miembros_sede).
     async listarClientesSinSede(): Promise<ClienteSede[]> {

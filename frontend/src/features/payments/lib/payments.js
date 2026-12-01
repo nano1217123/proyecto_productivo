@@ -90,6 +90,16 @@ export function formatearFechaColombia(fecha) {
   return d && Number.isFinite(d.getTime()) ? formatoFechaColombia.format(d) : null;
 }
 
+// Vencimiento de la sede en hora de Colombia, o null si aún no hay un pago
+// aprobado que haya concedido vigencia (no se inventa una fecha).
+export const SIN_VENCIMIENTO = "Aún no hay pagos aprobados para esta sede.";
+
+export function vencimientoSuscripcion(suscripcion) {
+  const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
+  if (!vence) return null;
+  return suscripcion.estado === "activa" ? `Vence el ${vence}` : `Venció el ${vence}`;
+}
+
 // Texto que explica desde cuándo contará el mes que se va a pagar.
 export function explicacionVigencia(suscripcion) {
   const vence = formatearFechaColombia(suscripcion?.vigente_hasta);
