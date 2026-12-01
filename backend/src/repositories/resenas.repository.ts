@@ -1,4 +1,5 @@
 ﻿// Repositorio para las operaciones de base de datos del módulo de reseñas.
+import { PLATAFORMA_RESENA } from "../lib/destinoResena.js";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../errors/AppError.js";
 import { esSedeValida, SLUGS_SEDES } from "../lib/sedes.js";
@@ -170,7 +171,7 @@ export function createResenasRepository(db: typeof prisma = prisma) {
       if (!resenas.length) return [];
       const votos = await db.$queryRaw<({ id: string; cantidad: bigint; puede_denunciar: boolean } & Pick<EstadoVotoUtil, "mi_voto_util" | "puede_votar">)[]>`
         WITH parametros AS (
-          SELECT ${[...SLUGS_SEDES]}::text[] AS sedes, ${usuarioId}::uuid AS usuario_id,
+          SELECT ${[...SLUGS_SEDES, PLATAFORMA_RESENA]}::text[] AS sedes, ${usuarioId}::uuid AS usuario_id,
                  ${resenas.map(resena => resena.id)}::uuid[] AS ids
         ), totales AS (
           SELECT voto.resena_id, count(*) AS cantidad,
@@ -182,7 +183,7 @@ export function createResenasRepository(db: typeof prisma = prisma) {
         SELECT r.id, coalesce(v.cantidad, 0) AS cantidad,
           coalesce(v.mi_voto_util, false) AS mi_voto_util,
           (r.usuario_id <> u.idusuario AND acceso.permitido) AS puede_votar,
-          acceso.permitido AS puede_denunciar
+          (r.usuario_id <> u.idusuario AND acceso.permitido) AS puede_denunciar
         FROM parametros p JOIN resenas r ON r.id = ANY(p.ids)
         JOIN usuarios u ON u.idusuario = p.usuario_id
         LEFT JOIN miembros_sede m ON m.usuario_id = u.idusuario
@@ -216,7 +217,7 @@ export function createResenasRepository(db: typeof prisma = prisma) {
           SELECT id, usuario_id AS autor, gym_slug AS sede FROM resenas
           WHERE id = ${resenaId}::uuid AND visibilidad = 'VISIBLE' FOR SHARE
         `;
-        if (!resena || !esSedeValida(resena.sede)) throw new AppError(404, "Reseña no encontrada.");
+        if (!resena || (!esSedeValida(resena.sede) && resena.sede !== PLATAFORMA_RESENA)) throw new AppError(404, "Reseña no encontrada.");
         if (usuario.rol === "cliente") {
           const membresia = await tx.$queryRaw<{ gym_slug: string }[]>`
             SELECT gym_slug FROM miembros_sede
@@ -276,10 +277,10 @@ export function createResenasRepository(db: typeof prisma = prisma) {
         return mapRespuesta(respuesta);
       }, { isolationLevel: "ReadCommitted" });
     },
-    async findPublicPage(gymSlug: string, consulta: ConsultaResenasAdmin, adminId?: string) {
+    async findPublicPage(gymSlug: string, consulta: ConsultaResenasAdmin, adminId?: string, excluirAutor?: string) {
       const { pagina, limite, orden, calificacion, buscar } = consulta;
       const estadoRespuesta = adminId ? consulta.estadoRespuesta : undefined;
-      const sede = { gymSlug, visibilidad: "VISIBLE" as const, calificacion: { gte: 1, lte: 5 } };
+      const sede = { gymSlug, ...(excluirAutor ? { usuarioId: { not: excluirAutor } } : {}), visibilidad: "VISIBLE" as const, calificacion: { gte: 1, lte: 5 } };
       const where: Prisma.ResenaWhereInput = {
         ...sede,
         ...(calificacion === undefined ? {} : { calificacion }),
@@ -312,10 +313,10 @@ export function createResenasRepository(db: typeof prisma = prisma) {
       }, { isolationLevel: "RepeatableRead" });
     },
     // Consulta las reseñas de la comunidad de un gimnasio.
-    async findPublicByGym(gymSlug: string): Promise<ResenaOutput[]> {
+    async findPublicByGym(gymSlug: string, excluirAutor?: string): Promise<ResenaOutput[]> {
       try {
         const resenas = await db.resena.findMany({
-          where: { gymSlug, visibilidad: "VISIBLE" },
+          where: { gymSlug, visibilidad: "VISIBLE", ...(excluirAutor ? { usuarioId: { not: excluirAutor } } : {}) },
           orderBy: { creadoEn: "desc" },
           select: camposPublicos,
         });
@@ -351,11 +352,10 @@ export function createResenasRepository(db: typeof prisma = prisma) {
     async findAll(): Promise<ResenaOutput[]> {
       try {
         const resenas = await db.resena.findMany({
-          where: { visibilidad: "VISIBLE" },
           orderBy: { creadoEn: "desc" },
-          select: camposPublicos,
+          select: { ...camposPublicos, visibilidad: true, usuario: { select: { nombres: true, apellidos: true } } },
         });
-        return resenas.map(mapResena);
+        return resenas.map(fila => ({ ...mapResena(fila), autor: [fila.usuario.nombres, fila.usuario.apellidos].join(" ") }));
       } catch (error) {
         console.error("Error al consultar todas las reseñas:", error);
         throw new AppError(500, "No se pudieron consultar las reseñas.");

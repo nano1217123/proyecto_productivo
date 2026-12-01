@@ -33,7 +33,8 @@ type Respuesta = {
 const respuestas = new Map<string, Respuesta>();
 let antesDeConsultarAsignacion: (() => Promise<void>) | undefined;
 let antesDeBloquearRol: (() => Promise<void>) | undefined;
-type Filtro = Partial<Pick<Fila, "id" | "gymSlug" | "usuarioId">> & {
+type Filtro = Partial<Pick<Fila, "id" | "gymSlug">> & {
+  usuarioId?: string | { not: string };
   calificacion?: number | { gte: number; lte?: number };
   comentario?: { contains: string; mode: "insensitive" };
   respuesta?: { is: null | { eliminadoEn: null | { not: null } } };
@@ -49,7 +50,7 @@ function buscar(where: Filtro, fila: Fila) {
     : respuesta && (filtroRespuesta.eliminadoEn === null ? !respuesta.eliminadoEn : Boolean(respuesta.eliminadoEn)));
   return (!where.id || where.id === fila.id) &&
     (!where.visibilidad || where.visibilidad === (fila.visibilidad ?? "VISIBLE")) &&
-    (!where.usuarioId || where.usuarioId === fila.usuarioId) &&
+    (!where.usuarioId || (typeof where.usuarioId === "string" ? where.usuarioId === fila.usuarioId : where.usuarioId.not !== fila.usuarioId)) &&
     (!where.gymSlug || where.gymSlug === fila.gymSlug) &&
     (typeof nota === "number" ? fila.calificacion === nota
       : fila.calificacion >= (nota?.gte ?? 1) && fila.calificacion <= (nota?.lte ?? Infinity)) &&
@@ -251,7 +252,7 @@ mock.module(new URL("../src/lib/prisma.ts", import.meta.url).href, {
       return filas.filter(fila => ids.includes(fila.id)).map(fila => ({
         id: fila.id, cantidad: BigInt(votosUtiles.get(fila.id)?.size ?? 0),
         mi_voto_util: votosUtiles.get(fila.id)?.has(usuarioId) ?? false,
-        puede_denunciar: fila.visibilidad !== "OCULTA" && sedes.includes(fila.gymSlug) &&
+        puede_denunciar: fila.usuarioId !== usuarioId && fila.visibilidad !== "OCULTA" && sedes.includes(fila.gymSlug) &&
           (rolUsuario(usuarioId) === "usuario_particular" ||
             (rolUsuario(usuarioId) === "cliente" && membresias.get(usuarioId) === fila.gymSlug)),
         puede_votar: fila.visibilidad !== "OCULTA" && fila.usuarioId !== usuarioId && sedes.includes(fila.gymSlug) &&
@@ -297,7 +298,7 @@ test("el listado de la sede muestra reseñas existentes de las cinco calificacio
     id, gym_slug: sede, calificacion, comentario, creado_en: creadoEn.toISOString(),
     votos_utiles: 0, mi_voto_util: false, puede_votar: true, puede_denunciar: true,
   })));
-  assert.deepEqual(findMany.mock.calls[0].arguments[0].where, { gymSlug: sede, visibilidad: "VISIBLE" });
+  assert.deepEqual(findMany.mock.calls[0].arguments[0].where, { gymSlug: sede, visibilidad: "VISIBLE", usuarioId: { not: "cliente" } });
 });
 
 test("publicar acepta enteros de 1 a 5 y vincula cada reseña al usuario autenticado", async () => {
@@ -307,7 +308,7 @@ test("publicar acepta enteros de 1 a 5 y vincula cada reseña al usuario autenti
     assert.equal(respuesta.status, 201);
     assert.equal((await respuesta.json()).resena.calificacion, nota);
     assert.deepEqual(create.mock.calls.at(-1)?.arguments[0].data, {
-      usuarioId: usuario, gymSlug: sede, calificacion: nota, comentario: "Mi experiencia",
+      usuarioId: usuario, gymSlug: "__plataforma_jjgym__", calificacion: nota, comentario: "Mi experiencia",
     });
   }
   const escrituras = create.mock.callCount();
@@ -371,8 +372,8 @@ test("serializa publicaciones concurrentes por usuario y sede y conserva los dup
     publicar(3, otraSede, "particular-nuevo"),
   ]);
   assert.deepEqual(respuestas.slice(0, 2).map(respuesta => respuesta.status).sort(), [201, 409]);
-  assert.deepEqual(respuestas.slice(2).map(respuesta => respuesta.status), [201, 201]);
-  assert.equal((await publicar(3, sede, "otra-persona")).status, 409);
+  assert.deepEqual(respuestas.slice(2).map(respuesta => respuesta.status).sort(), [201, 409]);
+  assert.equal((await publicar(3, sede, "cliente")).status, 409);
   assert.equal(filas.filter(fila => fila.usuarioId === "otra-persona" && fila.gymSlug === sede).length, 5);
   const propias = await (await misResenas("cliente")).json();
   assert.equal(propias.resenas.length, 1);
@@ -455,18 +456,19 @@ test("agrupa toda la sede, combina filtros y usa el identificador para desempata
 test("la estadística cambia tras publicar, editar y eliminar sin afectar otra sede", async () => {
   const antes = await (await consultarPagina("pagina=1", sede)).json();
   const originalOtra = await (await consultarPagina("pagina=1", otraSede)).json();
-  const creacion = await publicar(1, sede, "particular-estadisticas");
+  membresias.set("cliente-estadisticas", sede);
+  const creacion = await publicar(1, sede, "cliente-estadisticas");
   assert.equal(creacion.status, 201);
   const { resena: creada } = await creacion.json();
   const despuesDePublicar = await (await consultarPagina("pagina=1", sede)).json();
   assert.equal(despuesDePublicar.estadisticas.total, antes.estadisticas.total + 1);
   assert.equal(despuesDePublicar.estadisticas.distribucion[4].cantidad, antes.estadisticas.distribucion[4].cantidad + 1);
-  const edicion = await misResenas("particular-estadisticas", "PATCH", creada.id, { calificacion: 5, comentario: "Editada" });
+  const edicion = await misResenas("cliente-estadisticas", "PATCH", creada.id, { calificacion: 5, comentario: "Editada" });
   assert.equal(edicion.status, 200);
   const despuesDeEditar = await (await consultarPagina("pagina=1", sede)).json();
   assert.ok(Math.abs(despuesDeEditar.estadisticas.promedio - despuesDePublicar.estadisticas.promedio -
     4 / despuesDeEditar.estadisticas.total) < 1e-10);
-  assert.equal((await misResenas("particular-estadisticas", "DELETE", creada.id)).status, 204);
+  assert.equal((await misResenas("cliente-estadisticas", "DELETE", creada.id)).status, 204);
   const final = await (await consultarPagina("pagina=1", sede)).json();
   assert.deepEqual(final.estadisticas, antes.estadisticas);
   assert.deepEqual(await (await consultarPagina("pagina=1", otraSede)).json(), originalOtra);
@@ -565,7 +567,8 @@ test("la escritura vuelve a verificar el rol y la asignación después de pasar 
 });
 
 test("al eliminar la reseña original desaparece su respuesta y la ruta deja de admitir escrituras", async () => {
-  const usuario = "particular-con-respuesta";
+  const usuario = "cliente-con-respuesta";
+  membresias.set(usuario, sede);
   const alta = await publicar(2, sede, usuario);
   const { resena: nueva } = await alta.json();
   const ruta = `${nueva.id}/respuesta`;
@@ -663,7 +666,8 @@ test("dos PUT simultáneos conservan una fila y un DELETE en espera se ejecuta d
 });
 
 test("la eliminación de la reseña elimina votos y el SQL declara ambas cascadas", async () => {
-  const autor = "particular-autor-voto";
+  const autor = "cliente-autor-voto";
+  membresias.set(autor, sede);
   const alta = await publicar(1, sede, autor);
   assert.equal(alta.status, 201);
   const { resena: { id } } = await alta.json();
@@ -678,7 +682,8 @@ test("la eliminación de la reseña elimina votos y el SQL declara ambas cascada
 });
 
 test("la reseña oculta sale del listado y estadísticas, su autor la puede editar y conserva sus relaciones", async () => {
-  const autor = "particular-resena-oculta";
+  const autor = "cliente-resena-oculta";
+  membresias.set(autor, sede);
   const alta = await publicar(1, sede, autor);
   const { resena: { id } } = await alta.json();
   const fila = filas.find(resena => resena.id === id)!;
