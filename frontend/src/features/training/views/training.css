@@ -285,3 +285,27 @@
 .training-routine-preview small { flex: none; }
 @media (min-width: 640px) { .training-start-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+/* Selector de ejercicios con barra de acciones fija */
+.training-catalog-dialog[open] { grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; height: min(90dvh, 48rem); padding-bottom: 0; }
+.training-catalog-filters { display: grid; gap: .6rem; }
+.training-catalog-results { overscroll-behavior: contain; padding-bottom: .5rem; }
+.training-catalog-item[data-selected=true] > label strong { color: var(--lime); }
+.training-catalog-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+  margin-inline: -1rem;
+  padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+  border-top: 1px solid #684981;
+  background: #282030;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 45%);
+}
+.training-catalog-bar > span { flex: 1 1 8rem; font-weight: 700; }
+.training-catalog-bar .training-primary { flex: 1 1 12rem; }
+.training-catalog-dialog:not(:has(.training-catalog-bar))[open] { padding-bottom: 1rem; }
+.training-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 639px) {
+  .training-catalog-dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+  .training-catalog-dialog[open] { height: 100dvh; }
+}

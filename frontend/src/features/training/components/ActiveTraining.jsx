@@ -137,6 +137,7 @@ export default function ActiveTraining({ draft, edit, close, catalog, catalogErr
         </div>
       </fieldset>
       {picker && <TrainingCatalogDialog catalog={catalog} single={picker.index !== null} onClose={() => setPicker(null)}
+        limit={Math.max(1, 30 - stats.exercises)}
         onSelect={(selected) => {
           const replacements = selected.map((exercise) => newSessionExercise(exercise.id, exercise));
           if (picker.index !== null) {
