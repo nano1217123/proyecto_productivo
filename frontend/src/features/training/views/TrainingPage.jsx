@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { exercisesApi } from "@/src/features/exercises/api/exercisesApi";
 import { routinesApi } from "@/src/features/routines/api/routinesApi";
+import { dayInitials, isPerDay, itemsForDay, suggestedDay, todayWeekday, weekdays } from "@/src/features/routines/routineModel";
 import { historyApi } from "../api/historyApi";
 import { useHistoryRequest } from "../hooks/useHistoryRequest";
 import { trainingApi } from "../api/trainingApi";
@@ -50,6 +51,53 @@ function TrainingSummary({ session, catalog, onRepeat, onBack, historyUrl }) {
   </section>;
 }
 
+function planLabel(plan = {}) {
+  const series = plan.series ?? 1;
+  if (plan.repeticiones != null) return `${series} × ${plan.repeticiones}${plan.repeticionesMax != null ? `–${plan.repeticionesMax}` : ""} reps`;
+  if (plan.duracionSeg != null) return `${series} × ${plan.duracionSeg} s`;
+  return `${series} series`;
+}
+
+// Selección de rutina y día para iniciar un entrenamiento de rutina.
+function RoutineStart({ routines, routineError, loadRoutines, routineId, onRoutine, day, onDay, starting, onStart, createUrl }) {
+  const routine = routines?.find((item) => item.id === routineId);
+  const perDay = routine ? isPerDay(routine.ejercicios) : false;
+  const items = !routine ? [] : perDay ? itemsForDay(routine.ejercicios, day) : routine.ejercicios;
+  const today = todayWeekday();
+  return <div className="training-routine-start">
+    {routineError && <p role="alert">{routineError} <button type="button" onClick={loadRoutines}>Recargar rutinas</button></p>}
+    {routines === null && !routineError && <p role="status">Cargando rutinas…</p>}
+    {routines?.length === 0 && <p>No tienes rutinas activas. <Link href={createUrl}>Crear una rutina</Link></p>}
+    {!!routines?.length && <>
+      <label>Rutina<select value={routineId} onChange={(event) => onRoutine(event.target.value)}>
+        <option value="">Elige una rutina</option>
+        {routines.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+      </select></label>
+      {routine && perDay && <fieldset className="training-days">
+        <legend>Día de la rutina</legend>
+        <div>{weekdays.map((name, index) => {
+          const value = index + 1;
+          const count = routine.dias.includes(value) ? itemsForDay(routine.ejercicios, value).length : 0;
+          return <button key={name} type="button" aria-pressed={day === value} disabled={!count}
+            aria-label={`${name}${value === today ? " (hoy)" : ""}: ${count ? `${count} ejercicios` : "descanso"}`} onClick={() => onDay(value)}>
+            <span aria-hidden="true">{dayInitials[index]}</span><small aria-hidden="true">{count || "–"}</small>
+          </button>;
+        })}</div>
+      </fieldset>}
+      {routine && !!items.length && <div>
+        <p className="training-muted">{perDay ? `${weekdays[day - 1]}${day === today ? " (hoy)" : ""} · ` : ""}{items.length} ejercicios. Podrás ajustar los valores durante la sesión sin cambiar la rutina.</p>
+        <ul className="training-routine-preview">{items.map((item) => <li key={item.orden}>
+          <span>{item.nombre}</span><small>{planLabel(item.plan)}</small>
+        </li>)}</ul>
+      </div>}
+      {routine && perDay && !items.length && <p className="training-muted">Este día es de descanso. Elige otro día.</p>}
+      <button type="button" className="training-primary" disabled={starting || !routine || !items.length} onClick={() => onStart()}>
+        {starting ? "Cargando rutina…" : perDay && items.length ? `Iniciar ${weekdays[day - 1].toLowerCase()}` : "Iniciar rutina"}
+      </button>
+    </>}
+  </div>;
+}
+
 function TrainingDashboard({ gym, userId }) {
   const params = useSearchParams();
   const active = useActiveTraining(userId);
@@ -65,6 +113,8 @@ function TrainingDashboard({ gym, userId }) {
   const autoStart = useRef(null);
   const [continueDraft, setContinueDraft] = useState(() => params.get("continuar") === "1" || params.get("libre") === "1");
   const [routineId, setRoutineId] = useState(params.get("rutina") || "");
+  const [routineDay, setRoutineDay] = useState(null);
+  const [startMode, setStartMode] = useState(null);
   const repeatId = params.get("repetir");
   const query = `gym=${encodeURIComponent(gym)}`;
   const historyUrl = `/dashboard/entrenamientos/historial?${query}`;
@@ -90,16 +140,29 @@ function TrainingDashboard({ gym, userId }) {
     setContinueDraft(true);
   }
 
-  async function startRoutine() {
+  const selectedRoutine = routines?.find((item) => item.id === routineId);
+  const selectedDay = selectedRoutine && isPerDay(selectedRoutine.ejercicios)
+    ? routineDay ?? suggestedDay(selectedRoutine) : null;
+
+  function chooseRoutine(id) {
+    setRoutineId(id);
+    const routine = routines?.find((item) => item.id === id);
+    setRoutineDay(routine && isPerDay(routine.ejercicios) ? suggestedDay(routine) : null);
+  }
+
+  // «day» solo aplica a las rutinas organizadas por día; sin él, el backend
+  // usa el día actual.
+  async function startRoutine(day = selectedDay) {
     if (!routineId || startingRef.current || active.draft) return;
     startingRef.current = true;
     setRoutineError("");
     setStarting(true);
-    if (startRequest.current?.routineId !== routineId) {
-      startRequest.current = { routineId, id: crypto.randomUUID() };
+    const key = `${routineId}:${day ?? ""}`;
+    if (startRequest.current?.key !== key) {
+      startRequest.current = { key, id: crypto.randomUUID() };
     }
     try {
-      const { sesion } = await routinesApi.startRoutine(routineId, startRequest.current.id);
+      const { sesion } = await routinesApi.startRoutine(routineId, startRequest.current.id, day ?? undefined);
       if (sesion.estado !== "en_curso") {
         startRequest.current = null;
         throw new Error("La sesión ya se cerró. Pulsa iniciar para crear otra.");
@@ -131,9 +194,27 @@ function TrainingDashboard({ gym, userId }) {
       setRoutineId(requested);
       return;
     }
+    // Espera a las rutinas para saber si la rutina está organizada por día.
+    if (routines === null && !routineError) return;
     autoStart.current = requested;
-    if (!active.draft) void startRoutine();
-  }, [params, active.ready, active.error, active.draft, routineId, startRoutine, start]);
+    if (active.draft) return;
+    const routine = routines?.find((item) => item.id === requested);
+    if (!routine || !isPerDay(routine.ejercicios)) {
+      void startRoutine(null);
+      return;
+    }
+    const requestedDay = Number(params.get("dia"));
+    const today = todayWeekday();
+    const day = requestedDay >= 1 && requestedDay <= 7 ? requestedDay : today;
+    if (routine.dias.includes(day) && itemsForDay(routine.ejercicios, day).length) {
+      setRoutineDay(day);
+      void startRoutine(day);
+      return;
+    }
+    // Hoy es día de descanso: se muestra la rutina para elegir otro día.
+    setRoutineDay(suggestedDay(routine, today));
+    setStartMode("routine");
+  }, [params, active.ready, active.error, active.draft, routineId, routines, routineError, startRoutine, start]);
 
   const bogotaDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Bogota" }).format(new Date());
   const weekStart = new Date(`${bogotaDate}T00:00:00Z`);
@@ -195,9 +276,25 @@ function TrainingDashboard({ gym, userId }) {
                 <p role="status">Tienes un entrenamiento en curso. Continúalo para finalizarlo o cancelarlo.</p>
                 <button type="button" className="training-primary" onClick={() => setContinueDraft(true)}>Continuar {active.draft.contenido.nombre || "entrenamiento"}</button>
               </div>
-              : <button type="button" className="training-primary" disabled={starting}
-                onClick={() => start({ nombre: "Entrenamiento libre", notas: "", ejercicios: [] })}>+ Iniciar entrenamiento libre</button>}
+              : <button type="button" className="training-primary" disabled={starting} aria-expanded={startMode !== null}
+                aria-controls="training-start" onClick={() => setStartMode(startMode ? null : "options")}>+ Iniciar entrenamiento</button>}
           </header>
+          {!active.draft && startMode && <section id="training-start" className="training-card training-start" aria-labelledby="training-start-title">
+            <h2 id="training-start-title">¿Cómo quieres entrenar?</h2>
+            <div className="training-start-options">
+              <button type="button" className="training-start-option" disabled={starting}
+                onClick={() => start({ nombre: "Entrenamiento libre", notas: "", ejercicios: [] })}>
+                <strong>Entrenamiento libre</strong><small>Elige los ejercicios manualmente.</small>
+              </button>
+              <button type="button" className="training-start-option" aria-pressed={startMode === "routine"}
+                onClick={() => setStartMode("routine")}>
+                <strong>Entrenamiento de rutina</strong><small>Carga los ejercicios, series y repeticiones de una de tus rutinas.</small>
+              </button>
+            </div>
+            {startMode === "routine" && <RoutineStart routines={routines} routineError={routineError} loadRoutines={loadRoutines}
+              routineId={routineId} onRoutine={chooseRoutine} day={selectedDay} onDay={setRoutineDay} starting={starting}
+              onStart={() => startRoutine()} createUrl={`/dashboard/rutinas/nueva?${query}`} />}
+          </section>}
           <section className="training-card">
             <h2>Esta semana</h2>
             {historyError && <p role="alert">{historyError} <button type="button" onClick={loadHistory}>Reintentar historial</button></p>}
@@ -215,22 +312,11 @@ function TrainingDashboard({ gym, userId }) {
               </li>)}
             </ul></details>}
           </section>
-          {!active.draft && <section className="training-card">
-            <h2>Iniciar desde una plantilla</h2>
-            {routineError && <p role="alert">{routineError} <button type="button" onClick={loadRoutines}>Recargar rutinas</button></p>}
-            {routines === null && !routineError && <p role="status">Cargando rutinas…</p>}
-            {routines?.length === 0 && <Link href={`/dashboard/rutinas/nueva?${query}`}>Crear una rutina</Link>}
-            {!!routines?.length && <div className="training-actions">
-              <label>Mis rutinas<select value={routineId} onChange={(event) => setRoutineId(event.target.value)}>
-                <option value="">Elige una rutina</option>
-                {routines.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
-              </select></label>
-              <button type="button" disabled={starting || !routines.some((item) => item.id === routineId)}
-                onClick={startRoutine}>{starting ? "Cargando rutina…" : "Iniciar rutina"}</button>
-            </div>}
-            {repeat && <button type="button" disabled={starting} onClick={() => start(repeatContent(repeat))}>
+          {!active.draft && repeat && <section className="training-card">
+            <h2>Repetir una sesión</h2>
+            <button type="button" disabled={starting} onClick={() => start(repeatContent(repeat))}>
               Repetir {repeat.nombre || `sesión del ${repeat.fecha}`}
-            </button>}
+            </button>
           </section>}
         </>
       ))}

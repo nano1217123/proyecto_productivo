@@ -17,7 +17,7 @@ export const routinesApi = {
   updateRoutine: ({ rutinaId, ...input }) => http.put(route(rutinaId), input),
   deleteRoutine: (id) => http.del(route(id)),
   archiveRoutine: (id, archivada) => http.patch(`${route(id)}/estado`, { archivada }),
-  startRoutine: (id, sessionId) => http.post(`${route(id)}/iniciar`, { id: sessionId }),
+  startRoutine: (id, sessionId, dia) => http.post(`${route(id)}/iniciar`, dia ? { id: sessionId, dia } : { id: sessionId }),
 };
 
 export default routinesApi;
