@@ -14,6 +14,7 @@ import VotoUtil from "../components/VotoUtil";
 import DenunciarResena from "../components/DenunciarResena";
 import ColaModeracion from "../components/ColaModeracion";
 
+const PLATAFORMA_RESENA = "__plataforma_jjgym__";
 const filtrosIniciales = { buscar: "", calificacion: "", orden: "recientes" };
 const consultaInicial = { ...filtrosIniciales, pagina: 1 };
 const campoFiltro = "rounded-md border border-[#41463f] bg-[#171817] px-3 py-2";
@@ -24,6 +25,8 @@ export default function ReviewsPage({ gym }) {
   const router = useRouter();
 
   const [{ resenas, estadisticas, paginacion }, setResultado] = useState({ resenas: [] });
+  const [tipoDestino, setTipoDestino] = useState("");
+  const [sedeDestino, setSedeDestino] = useState("");
   const [filtros, setFiltros] = useState(filtrosIniciales);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -48,13 +51,16 @@ export default function ReviewsPage({ gym }) {
   const esSuperAdmin = rol === "super_admin";
   const esParticular = rol === "usuario_particular";
   const sedesDisponibles = esAdmin ? user.sedes_administradas ?? []
-    : esParticular ? sedes.map(sede => sede.slug) : [];
+    : [];
   // Para clientes, el perfil del servidor define la sede de consulta y publicación.
   const sedeResena = rol === "cliente" ? user.sede ?? null
-    : sedesDisponibles.includes(gym) ? gym : null;
+    : esParticular ? PLATAFORMA_RESENA : sedesDisponibles.includes(gym) ? gym : null;
   const clienteSinSede = rol === "cliente" && !sedeResena;
   const puedePublicar = Boolean(sedeResena) && (rol === "cliente" || esParticular);
   const puedeConsultar = Boolean(sedeResena) || esSuperAdmin;
+  const resenasVisibles = resenas.filter(resena => !esSuperAdmin ||
+    (!tipoDestino || (resena.gym_slug === PLATAFORMA_RESENA ? "plataforma" : "sede") === tipoDestino) &&
+    (tipoDestino !== "sede" || !sedeDestino || resena.gym_slug === sedeDestino));
 
   function cambiarSede(slug) {
     const query = new URLSearchParams();
@@ -215,7 +221,7 @@ export default function ReviewsPage({ gym }) {
 
     try {
       await reviewsApi.createReview({
-        gymSlug: sedeResena,
+        gymSlug: esParticular ? undefined : sedeResena,
         calificacion,
         comentario,
       });
@@ -263,7 +269,7 @@ export default function ReviewsPage({ gym }) {
           OPINIONES DE NUESTROS USUARIOS
         </p>
 
-        <h1 className="mb-3 text-4xl font-bold">{sedeResena && rol !== "super_admin" ? `Reseñas de ${datosSede(sedeResena)?.nombre ?? sedeResena}` : "Reseñas"}</h1>
+        <h1 className="mb-3 text-4xl font-bold">{sedeResena && rol !== "super_admin" ? `Reseñas de ${esParticular ? "J&J Gym" : datosSede(sedeResena)?.nombre ?? sedeResena}` : "Reseñas"}</h1>
 
         <p className="mb-8 text-sm text-[#a9afa7]">
           Conoce las experiencias y opiniones de nuestra comunidad.
@@ -288,7 +294,7 @@ export default function ReviewsPage({ gym }) {
           </p>
         )}
 
-        {(esAdmin || esParticular) && (
+        {esAdmin && (
           <label className="mb-5 flex flex-wrap items-center gap-3 text-sm">
             Sede
             <select value={sedeResena ?? ""} onChange={event => cambiarSede(event.target.value)}
@@ -302,7 +308,7 @@ export default function ReviewsPage({ gym }) {
         {esAdmin && sedesDisponibles.length === 0 && (
           <p role="status" className="mb-5">Tu cuenta aún no tiene sedes asignadas para administrar.</p>
         )}
-        {esParticular && errorSedes && (
+        {esAdmin && errorSedes && (
           <p role="status" className="mb-5">No se pudieron cargar las sedes disponibles.</p>
         )}
         {(esSuperAdmin || (esAdmin && sedesDisponibles.length > 0)) && (
@@ -314,9 +320,10 @@ export default function ReviewsPage({ gym }) {
         {puedePublicar && (
           <section className="mb-10 rounded-xl border border-[#41433f] bg-[#212320] p-6">
             <h2 className="mb-2 text-xl font-bold">
-              Comparte tu experiencia
+              {esParticular ? "Comparte tu experiencia con J&J Gym" : "Comparte tu experiencia"}
             </h2>
 
+            {esParticular && <p className="mb-4 text-sm">Cuéntanos sobre la facilidad de uso, las funcionalidades y tu experiencia con la plataforma.</p>}
             <form onSubmit={handlePublicar}>
               <label className="mb-3 block text-sm font-semibold">
                 Tu calificación
@@ -392,6 +399,14 @@ export default function ReviewsPage({ gym }) {
           </div>
 
           {estadisticas && <ResumenResenas estadisticas={estadisticas} />}
+          {esSuperAdmin && <div className="mb-4 flex flex-wrap gap-4">
+            <label>Tipo <select className={campoFiltro} value={tipoDestino} onChange={event => setTipoDestino(event.target.value)}>
+              <option value="">Todos</option><option value="plataforma">Plataforma J&J Gym</option><option value="sede">Sedes</option>
+            </select></label>
+            {tipoDestino === "sede" && <label>Sede <select className={campoFiltro} value={sedeDestino} onChange={event => setSedeDestino(event.target.value)}>
+              <option value="">Todas</option>{sedes.map(sede => <option key={sede.slug} value={sede.slug}>{sede.nombre}</option>)}
+            </select></label>}
+          </div>}
           {!esSuperAdmin && (
             <form aria-label="Filtros de reseñas" className="mb-5 flex flex-wrap items-end gap-3"
               onSubmit={event => {
@@ -440,13 +455,13 @@ export default function ReviewsPage({ gym }) {
 
           {cargando ? <p role="status">Cargando reseñas…</p> : errorConsulta ? (
             <p role="alert" className="text-red-300">{errorConsulta}</p>
-          ) : resenas.length === 0 ? (
+          ) : resenasVisibles.length === 0 ? (
             <div className="rounded-xl border border-[#41433f] bg-[#212320] p-6 text-sm text-[#a9afa7]">
               {estadisticas?.total ? "Ninguna reseña coincide con los filtros." : "Todavía no hay reseñas disponibles."}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {resenas.map((resena) => (
+              {resenasVisibles.map((resena) => (
                 <article
                   key={JSON.stringify([usuarioId, rol, sedeResena, resena.id])}
                   className="rounded-xl border border-[#41433f] bg-[#212320] p-5"
@@ -461,6 +476,7 @@ export default function ReviewsPage({ gym }) {
                     </span>
                   </div>
 
+                  {esSuperAdmin && <p className="mb-2 text-sm">{resena.gym_slug === PLATAFORMA_RESENA ? "Plataforma J&J Gym" : datosSede(resena.gym_slug)?.nombre ?? resena.gym_slug} {" / "} {resena.autor} {" / "} {resena.estado_moderacion === "OCULTA" ? "Oculta" : "Visible"}</p>}
                   <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[#f2f4ef]">
                     {resena.comentario}
                   </p>
@@ -496,9 +512,9 @@ export default function ReviewsPage({ gym }) {
         </section>}
         {(esSuperAdmin || (esAdmin && sedeResena)) && <ColaModeracion
           key={JSON.stringify(["moderacion", usuarioId, rol, sedeResena])} global={esSuperAdmin}
-          gymSlug={sedeResena ?? undefined} actualizarResenas={cargarResenas} />}
+          gymSlug={sedeResena ?? undefined} nombreSede={slug => slug === PLATAFORMA_RESENA ? "Plataforma J&J Gym" : datosSede(slug)?.nombre ?? slug} actualizarResenas={cargarResenas} />}
         <MisResenas key={JSON.stringify(["mis-resenas", usuarioId, rol, sedeResena])} version={versionPropias}
-          nombreSede={slug => datosSede(slug)?.nombre ?? slug} alCambiar={cargarResenas}
+          nombreSede={slug => slug === PLATAFORMA_RESENA ? "Plataforma J&J Gym" : datosSede(slug)?.nombre ?? slug} alCambiar={cargarResenas}
           ocupado={gestionandoPropias} iniciarGestion={iniciarGestionPropias} finalizarGestion={finalizarGestionPropias} />
       </section>
     </main>

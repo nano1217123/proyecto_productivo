@@ -76,9 +76,6 @@ export const reviewsApi = {
 
   // Publica una reseña del cliente autenticado.
   async createReview({ gymSlug, calificacion, comentario }) {
-    if (!gymSlug) {
-      throw new HttpError("Debes seleccionar un gimnasio.");
-    }
 
     if (!Number.isInteger(calificacion) || calificacion < 1 || calificacion > 5) {
       throw new HttpError("Selecciona una calificación entre 1 y 5.");
@@ -95,6 +92,7 @@ export const reviewsApi = {
         comentario: comentario.trim(),
       });
 
+      if (!resena?.id) throw new HttpError("No se pudo confirmar la publicación.");
       return resena;
     } catch (err) {
       if (err instanceof HttpError && err.status === 400) {

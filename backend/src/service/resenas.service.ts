@@ -1,4 +1,5 @@
-﻿import { AppError } from "../errors/AppError.js";
+﻿import { PLATAFORMA_RESENA } from "../lib/destinoResena.js";
+import { AppError } from "../errors/AppError.js";
 import {
   resenasRepository,
   type ResenasRepository,
@@ -103,7 +104,7 @@ export function createResenasService(
           throw new AppError(403, "Solo puedes reseñar la sede a la que perteneces.");
         }
       }
-      return repository.create(usuarioId, input);
+      return repository.create(usuarioId, rol === "usuario_particular" ? { ...input, gymSlug: PLATAFORMA_RESENA } : input);
     },
     async listOwn(usuarioId: string) {
       return repository.agregarEstadoVotos(await repository.findOwn(usuarioId), usuarioId);
@@ -129,11 +130,11 @@ export function createResenasService(
         throw new AppError(403, "No tienes permisos para consultar reseñas.");
       }
       if (consulta) {
-        if (!esSedeValida(gymSlug)) throw new AppError(404, "Sede no encontrada.");
-        const pagina = await repository.findPublicPage(gymSlug, consulta);
+        if (!esSedeValida(gymSlug) && gymSlug !== PLATAFORMA_RESENA) throw new AppError(404, "Sede no encontrada.");
+        const pagina = await repository.findPublicPage(gymSlug, consulta, undefined, usuarioId);
         return { ...pagina, resenas: await repository.agregarEstadoVotos(pagina.resenas, usuarioId) };
       }
-      return { resenas: await repository.agregarEstadoVotos(await repository.findPublicByGym(gymSlug), usuarioId) };
+      return { resenas: await repository.agregarEstadoVotos(await repository.findPublicByGym(gymSlug, usuarioId), usuarioId) };
     },
     async listAdminPage(usuarioId: string, gymSlug: string, consulta: ConsultaResenasAdmin) {
       if (!esSedeValida(gymSlug)) throw new AppError(404, "Sede no encontrada.");

@@ -23,8 +23,8 @@ type Filtros = {
 
 function preparar() {
   let ahora = inicio;
-  const resena = { id: "resena", gymSlug: "jj-poblado", revision: 1, visibilidad: "VISIBLE", comentario: "Crítica legítima", calificacion: 1 };
-  const roles = new Map([["cliente", "cliente"], ["particular", "usuario_particular"], ["admin", "admin"],
+  const resena = { id: "resena", gymSlug: "jj-poblado", autor: "autor", revision: 1, visibilidad: "VISIBLE", comentario: "Crítica legítima", calificacion: 1 };
+  const roles = new Map([["cliente", "cliente"], ["particular", "usuario_particular"], ["autor", "usuario_particular"], ["admin", "admin"],
     ["otro-admin", "admin"], ["super", "super_admin"]]);
   const membresias = new Map([["cliente", resena.gymSlug]]);
   const casos: Caso[] = [];
@@ -129,6 +129,12 @@ function preparar() {
     },
   };
 }
+
+test("el autor no puede denunciar su propia reseña", async () => {
+  const f = preparar();
+  await assert.rejects(f.repo.denunciar("autor", f.resena.id, "SPAM"), /propia/);
+  assert.equal(f.casos.length, 0);
+});
 
 test("la denuncia deduplicada no oculta, y los administradores no ven el detalle ni la identidad", async () => {
   const f = preparar();
