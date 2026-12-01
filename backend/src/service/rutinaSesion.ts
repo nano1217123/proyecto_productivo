@@ -38,8 +38,10 @@ export function rutinaSesion(rutina: Rutina, diaSolicitado?: number) {
   if (!rutina.ejercicios.length) throw new AppError(400, "Agrega al menos un ejercicio antes de iniciar.");
   const porDia = esRutinaPorDia(rutina);
   const dia = porDia ? diaSolicitado ?? diaActual() : null;
+  // El día debe ser de entrenamiento: los ejercicios sin día no convierten un
+  // día de descanso en uno de entrenamiento.
   const ejercicios = dia == null ? rutina.ejercicios
-    : rutina.ejercicios.filter((item) => item.dia == null || item.dia === dia);
+    : rutina.dias.includes(dia) ? rutina.ejercicios.filter((item) => item.dia == null || item.dia === dia) : [];
   if (dia != null && !ejercicios.length) {
     throw new AppError(400, `El ${NOMBRES_DIA[dia - 1].toLowerCase()} es día de descanso en esta rutina. Elige otro día.`);
   }

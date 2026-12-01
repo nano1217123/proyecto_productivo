@@ -319,6 +319,16 @@ test("rutinas organizadas por día: validación, compatibilidad y sesión del d�
   await api("PUT", ruta, 200, { nombre: "Renombrada", ejercicioIds: [pecho, bici, pecho] });
   assert.deepEqual((await api("GET", ruta, 200)).rutina.ejercicios.map(({ dia }) => dia), [1, 3, 3]);
 
+  // Un ejercicio sin día no convierte un día de descanso en día de entrenamiento.
+  const soloLunes = await api("POST", "/rutinas", 201, { nombre: "Solo lunes", dias: [1], ejercicioIds: [pecho, bici],
+    planes: [{ ...plan, dia: 1 }, { tipo: "cardio", duracionSeg: 600 }] });
+  await api("POST", `/rutinas/${soloLunes.id}/iniciar`, 400, { id: randomUUID(), dia: 2 });
+  const lunes = randomUUID();
+  const inicioLunes = await api("POST", `/rutinas/${soloLunes.id}/iniciar`, 200, { id: lunes, dia: 1 });
+  assert.equal(inicioLunes.sesion.sesion.nombre, "Solo lunes · Lunes");
+  assert.deepEqual(inicioLunes.sesion.sesion.ejercicios.map(({ ejercicio_id }) => ejercicio_id), [pecho, bici]);
+  await api("POST", `/entrenamientos/activa/${lunes}/cancelar`, 200, { revision: 0 });
+
   // Compatibilidad: una rutina sin días por ejercicio carga todos sus
   // ejercicios y no exige día, como antes.
   const anterior = await api("POST", "/rutinas", 201, { nombre: "Anterior", dias: [2], ejercicioIds: [pecho, bici],
