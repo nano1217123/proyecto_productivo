@@ -16,21 +16,22 @@ router.get("/", getCatalogoCompleto);
 // Ruta pública para que el cliente vea los ejercicios con sus imágenes
 router.get("/grupo/:grupo", getEjerciciosPorGrupo);
 
-// Asignar la imagen de un ejercicio: solo super_admin. El catálogo es global
-// (ejercicios.imagen_url no pertenece a ninguna sede), así que el admin de una
-// sede no puede cambiarla para todas.
+// Asignar la imagen de un ejercicio: admin y super_admin. El catálogo es
+// global (ejercicios.imagen_url no pertenece a ninguna sede): el cambio se ve
+// en todas las sedes, y el panel lo advierte antes de guardar.
 router.patch(
   "/:id/imagen",
   requireAuth,
-  requireRole("super_admin"),
+  requireRole("admin", "super_admin"),
   actualizarImagenEjercicio
 );
 
-// Quitar la imagen asignada: mismos permisos que asignarla (solo super_admin).
+// Quitar la imagen asignada: mismos permisos que asignarla (admin y
+// super_admin). Conserva el archivo remoto y el historial de entrenamientos.
 router.delete(
   "/:id/imagen",
   requireAuth,
-  requireRole("super_admin"),
+  requireRole("admin", "super_admin"),
   quitarImagenEjercicio
 );
 

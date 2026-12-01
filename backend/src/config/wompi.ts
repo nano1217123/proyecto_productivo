@@ -2,7 +2,7 @@ import "dotenv/config";
 import { env } from "./env.js";
 import { redirectAdmitidaPorWompi } from "../lib/wompi.js";
 import { decidirSimulacionPagos } from "../lib/pagosSimulacion.js";
-import { decidirPagosPrueba, describirPagosPrueba, type PoliticaPagosPrueba } from "../lib/pagosPrueba.js";
+import { decidirPagosParticularesPrueba, decidirPagosPrueba, describirPagosPrueba, type PoliticaPagosPrueba } from "../lib/pagosPrueba.js";
 import { esSedeValida } from "../lib/sedes.js";
 import { endpoint as endpointEnsayo } from "../dev/ensayo.js";
 
@@ -27,6 +27,10 @@ const pagosPrueba = decidirPagosPrueba(
   esSedeValida
 );
 console.info(`[pagos] Pagos de prueba de sede: ${describirPagosPrueba(pagosPrueba)}.`);
+
+// Pagos de prueba del plan particular: solo con una base aislada.
+const motivoParticularSinPruebas = decidirPagosParticularesPrueba([env.databaseUrl, env.directUrl], [endpointEnsayo]);
+console.info(`[pagos] Pagos de prueba particulares: ${motivoParticularSinPruebas ? "deshabilitados (base compartida)" : "habilitados (base aislada)"}.`);
 
 // Configuración del módulo de pagos con Wompi.
 // Se mantiene fuera de config/env.ts para que el módulo de pagos sea
@@ -109,6 +113,9 @@ export interface WompiConfig {
   simulacionHabilitada: boolean;
   // Sedes que admiten pagos de prueba (ver lib/pagosPrueba.ts).
   pagosPrueba: PoliticaPagosPrueba;
+  // null si el plan particular admite pagos de prueba; si no, el motivo
+  // (base compartida). Ver lib/pagosPrueba.ts.
+  motivoParticularSinPruebas: string | null;
 }
 
 export const wompiConfig: WompiConfig = {
@@ -123,4 +130,5 @@ export const wompiConfig: WompiConfig = {
   ambiente: "test",
   simulacionHabilitada: simulacion.habilitada,
   pagosPrueba,
+  motivoParticularSinPruebas,
 };

@@ -69,7 +69,9 @@ export default function AdminImages({ global = false }) {
   }
 
   return <main>
-    <PageHeading title={global ? "Catálogo de ejercicios" : "Imágenes de ejercicios"} actions={global && <span className="gym-pill">Catálogo global</span>} description="Gestiona las imágenes del catálogo compartido por todas las sedes." />
+    <PageHeading title={global ? "Catálogo de ejercicios" : "Imágenes de ejercicios"} actions={<span className="gym-pill">Catálogo global</span>}
+      description={global ? "Gestiona las imágenes del catálogo compartido por todas las sedes."
+        : "Estas imágenes pertenecen al catálogo global: los cambios que hagas se ven en todas las sedes, no solo en la tuya."} />
     <div className="gym-stack">
       {state.fase === "exito" && <p role="status" className="gym-success">Imagen actualizada correctamente.</p>}
       {state.quitar.fase === "exito" && <p role="status" className="gym-success">Imagen retirada del catálogo.</p>}
