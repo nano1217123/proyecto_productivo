@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { dashboardReturnTo } from "./features/auth/returnTo.js";
 
-const API_URL = (process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/+$/, "");
+const API_URL = (process.env.BACKEND_URL?.trim() || process.env.NEXT_PUBLIC_API_URL?.trim() || "http://localhost:4000").replace(/\/+$/, "");
 const ACCESS_COOKIE = "access_token";
 
 async function verifySession(request) {
