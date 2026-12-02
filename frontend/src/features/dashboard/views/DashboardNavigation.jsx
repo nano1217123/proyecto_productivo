@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/src/features/auth/context/AuthContext";
 import { pestanasAdmin } from "@/src/features/admin/lib/adminTabs";
 import { HomeIcon } from "../components/HomePanel";
+import { iniciales } from "@/src/features/profile/profileModel";
 
 const base = "/dashboard";
 
@@ -59,6 +60,16 @@ export default function DashboardNavigation() {
     ));
   }
 
+  // Acceso a «Mi perfil» con el nombre de la cuenta (se actualiza al editarlo).
+  const nombre = [profile.nombres, profile.apellidos].filter(Boolean).join(" ") || "Mi cuenta";
+  function cuenta(cerrar) {
+    return <Link href={enlace("/perfil")} className="dashboard-account" onClick={cerrar}
+      aria-current={ruta === base + "/perfil" ? "page" : undefined} aria-label={`Mi perfil: ${nombre}`}>
+      <span className="dashboard-account-avatar" aria-hidden="true">{iniciales(profile.nombres, profile.apellidos)}</span>
+      <span><strong>{nombre}</strong><small>Mi perfil</small></span>
+    </Link>;
+  }
+
   async function salir(event) {
     if (event.defaultPrevented || loggingOut) return;
     setLoggingOut(true);
@@ -76,6 +87,7 @@ export default function DashboardNavigation() {
     <div className="dashboard-sidebar-desktop">
       <Link href={enlace("")} className="dashboard-brand">J&amp;J GYM</Link>
       <nav aria-label="Navegación del panel">{links()}</nav>
+      {cuenta()}
       <button type="button" data-salida-rutina disabled={loggingOut} aria-busy={loggingOut} onClick={salir}>
         {!loggingOut && <HomeIcon name="exit" />}
         {loggingOut ? "Cerrando sesión…" : "Cerrar sesión"}
@@ -91,6 +103,7 @@ export default function DashboardNavigation() {
       <nav aria-label="Navegación del panel">
         {links((event) => { if (!event.defaultPrevented) event.currentTarget.closest("details").open = false; })}
       </nav>
+      {cuenta((event) => { if (!event.defaultPrevented) event.currentTarget.closest("details").open = false; })}
       <button type="button" data-salida-rutina disabled={loggingOut} aria-busy={loggingOut} onClick={salir}>
         {!loggingOut && <HomeIcon name="exit" />}
         {loggingOut ? "Cerrando sesión…" : "Cerrar sesión"}

@@ -271,3 +271,5 @@
 /* Registro de pagos y vigencias del super_admin: mismo ancho que el flujo de reportes; las tablas se desplazan dentro. */
 .super-payments-registry { margin-top: 24px; overflow: hidden; }
 .super-payments-registry table { font-size: .85rem; }
+.gym-side-person { color: inherit; text-decoration: none; border-radius: 6px; }
+.gym-side-person:hover strong, .gym-side-person:focus-visible strong { color: var(--lime); text-decoration: underline; text-underline-offset: 3px; }

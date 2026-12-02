@@ -50,6 +50,11 @@ export function createPasswordResetRepository(db: typeof prisma = prisma) {
           where: { usuarioId, revoked: false },
           data: { revoked: true },
         });
+        // Un cambio de correo pedido antes del restablecimiento deja de valer.
+        await tx.verificationCode.updateMany({
+          where: { usuarioId, used: false },
+          data: { used: true },
+        });
         return true;
       }, db);
     },

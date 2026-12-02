@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createConnection } from "node:net";
 import { after, test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
+import { crearSesiones } from "./helpers/sesionPrueba.js";
 
 const database = new URL(process.env.JJGYM_TRAINING_TEST_DATABASE ?? "");
 assert.equal(database.hostname, "127.0.0.1");
@@ -39,6 +40,7 @@ neonConfig.wsProxy = (host, port) => `${host}:${port}`;
 const { default: app } = await import("../src/app.js");
 const { prisma } = await import("../src/lib/prisma.js");
 const { signAccessToken } = await import("../src/lib/tokens.js");
+const acceso = crearSesiones(prisma, signAccessToken);
 const owner = randomUUID();
 const stranger = randomUUID();
 const exerciseSlug = `training-${owner}`;
@@ -52,7 +54,7 @@ async function api(method: string, path: string, expected: number, body?: unknow
   const response = await fetch(base + path, {
     method,
     headers: {
-      ...(user ? { Cookie: `access_token=${signAccessToken({ sub: user, email: `${user}@example.test` })}` } : {}),
+      ...(user ? { Cookie: `access_token=${await acceso(user, `${user}@example.test`)}` } : {}),
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),

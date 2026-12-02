@@ -101,13 +101,13 @@ export function createAuthService(
     email: string
   ): Promise<AuthTokens> {
     const refreshToken = generateRefreshToken();
-    await sessions.create(
+    const sid = await sessions.create(
       userId,
       hashRefreshToken(refreshToken),
       refreshExpiresAt()
     );
     return {
-      accessToken: signAccessToken({ sub: userId, email }),
+      accessToken: signAccessToken({ sub: userId, email, sid }),
       refreshToken,
     };
   }
@@ -323,6 +323,7 @@ export function createAuthService(
           accessToken: signAccessToken({
             sub: user.idusuario,
             email: user.correo,
+            sid: rotated,
           }),
           refreshToken,
         };

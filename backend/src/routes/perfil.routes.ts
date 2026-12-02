@@ -6,8 +6,15 @@ import { consultarAltura, guardarAltura } from "../repositories/progresoCorporal
 import { Router } from "express";
 
 import { getPerfil } from "../controller/perfil.controller.js";
+import {
+  getCuenta,
+  patchCuenta,
+  postConfirmarCorreo,
+  postSolicitarCorreo,
+  putContrasena,
+} from "../controller/cuenta.controller.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { perfilLimiter } from "../middleware/rateLimit.middleware.js";
+import { cuentaLimiter, perfilLimiter } from "../middleware/rateLimit.middleware.js";
 
 const router = Router();
 
@@ -15,6 +22,13 @@ const router = Router();
 // Requiere estar autenticado. El limiter va después de requireAuth porque
 // cuenta las peticiones por usuario, no por IP.
 router.get("/", requireAuth, perfilLimiter, getPerfil);
+
+// «Mi perfil»: datos de la cuenta de la sesión, para todos los roles.
+router.get("/cuenta", requireAuth, perfilLimiter, getCuenta);
+router.patch("/cuenta", requireAuth, perfilLimiter, patchCuenta);
+router.post("/correo", requireAuth, cuentaLimiter, postSolicitarCorreo);
+router.post("/correo/confirmar", requireAuth, cuentaLimiter, postConfirmarCorreo);
+router.put("/contrasena", requireAuth, cuentaLimiter, putContrasena);
 
 const personal = requireRole("cliente", "usuario_particular");
 

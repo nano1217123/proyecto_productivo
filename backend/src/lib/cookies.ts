@@ -14,6 +14,15 @@ const base = {
   sameSite: "lax" as const,
 };
 
+// Solo el access token (la sesión y su refresh token no cambian).
+export function setAccessCookie(res: Response, accessToken: string): void {
+  res.cookie(ACCESS_COOKIE, accessToken, {
+    ...base,
+    path: "/",
+    maxAge: durationToMs(env.jwtExpiresIn),
+  });
+}
+
 export function setAuthCookies(
   res: Response,
   accessToken: string,

@@ -53,6 +53,9 @@ model Usuario {
   auditoriaAcciones         AuditoriaRol[]       @relation("AuditoriaRolActor")
 
   @@map("usuarios")
+
+  // Cada identidad externa (proveedor + sub) pertenece a una sola cuenta.
+  @@unique([provider, providerId])
 }
 
 model Ejercicio {

@@ -21,6 +21,9 @@ export function durationToMs(value: string): number {
 export interface AccessTokenPayload {
   sub: string; // idusuario
   email: string;
+  // Id de la sesión (fila de refresh_tokens). requireAuth comprueba en cada
+  // petición que siga activa, así revocar la sesión corta el acceso al momento.
+  sid: string;
 }
 
 export function signAccessToken(payload: AccessTokenPayload): string {
@@ -35,12 +38,16 @@ export function signAccessToken(payload: AccessTokenPayload): string {
 export function verifyAccessToken(token: string): AccessTokenPayload | null {
   try {
     const decoded = jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"] });
+    // Los tokens emitidos antes de vincularlos a una sesión (sin sid) se
+    // rechazan: el cliente los renueva con su refresh token y recibe uno nuevo.
     if (
       typeof decoded === "object" &&
       typeof decoded.sub === "string" &&
-      typeof decoded.email === "string"
+      typeof decoded.email === "string" &&
+      typeof decoded.sid === "string" &&
+      decoded.sid.length > 0
     ) {
-      return { sub: decoded.sub, email: decoded.email };
+      return { sub: decoded.sub, email: decoded.email, sid: decoded.sid };
     }
     return null;
   } catch {

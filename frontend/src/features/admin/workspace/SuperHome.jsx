@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
-import { Feedback, PageHeading, initials } from "./AdminUI";
+import { Feedback, PageHeading } from "./AdminUI";
 import { globalGroups } from "./AdminShell";
 
 export default function SuperHome({ catalog }) {
@@ -44,20 +44,5 @@ export default function SuperHome({ catalog }) {
           </li>)}</ul> : <Feedback title="Todavía no hay sedes registradas." />}
       </section>
     </div>
-  </main>;
-}
-
-export function SuperProfile({ profile, person }) {
-  return <main>
-    <PageHeading title="Perfil" description="Consulta los datos de tu cuenta administrativa." />
-    <section className="gym-card gym-stack-sm">
-      <div className="gym-inline"><span className="gym-avatar" aria-hidden="true">{initials(person)}</span>
-        <div><h2>{person}</h2>{profile.correo && <p className="gym-muted">{profile.correo}</p>}</div></div>
-      <div className="gym-inline"><span className="gym-pill">Superadministrador</span><span className="gym-pill">Alcance global</span></div>
-      <div className="gym-inline">
-        <Link href="/dashboard/resenas?vista=propias" className="gym-button">Mis reseñas</Link>
-        <Link href="/dashboard/reportes?categoria=personales" className="gym-button">Mis reportes</Link>
-      </div>
-    </section>
   </main>;
 }

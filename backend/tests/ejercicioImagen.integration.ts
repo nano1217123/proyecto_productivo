@@ -5,6 +5,7 @@ import { createConnection } from "node:net";
 import { after, test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
 import { v2 as cloudinary } from "cloudinary";
+import { crearSesiones } from "./helpers/sesionPrueba.js";
 
 const database = new URL(process.env.JJGYM_IMAGENES_TEST_DATABASE ?? "");
 assert.equal(database.hostname, "127.0.0.1");
@@ -64,6 +65,7 @@ neonConfig.wsProxy = (host, port) => `${host}:${port}`;
 const { default: app } = await import("../src/app.js");
 const { prisma } = await import("../src/lib/prisma.js");
 const { signAccessToken } = await import("../src/lib/tokens.js");
+const acceso = crearSesiones(prisma, signAccessToken);
 
 const cuentas = {
   admin: randomUUID(), super_admin: randomUUID(), admin_gimnasio: randomUUID(),
@@ -88,7 +90,7 @@ async function api(method: string, path: string, body?: unknown, rol: Rol | null
   const response = await fetch(base + path, {
     method,
     headers: {
-      ...(user ? { Cookie: `access_token=${signAccessToken({ sub: user, email: `${user}@example.test` })}` } : {}),
+      ...(user ? { Cookie: `access_token=${await acceso(user, `${user}@example.test`)}` } : {}),
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -112,7 +114,7 @@ async function subir(rol: Rol | null) {
   form.append("imagen", new Blob([PNG], { type: "image/png" }), "prueba.png");
   const response = await fetch(base + "/imagenes/subir", {
     method: "POST",
-    headers: user ? { Cookie: `access_token=${signAccessToken({ sub: user, email: `${user}@example.test` })}` } : {},
+    headers: user ? { Cookie: `access_token=${await acceso(user, `${user}@example.test`)}` } : {},
     body: form,
   });
   return { status: response.status, body: await response.json() };

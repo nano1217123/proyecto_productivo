@@ -21,6 +21,22 @@ const LIMITES = {
   passwordMax: 30,
 } as const;
 
+// Comprueba nombres y apellidos ya sanitizados (registro y «Mi perfil»).
+export function validarNombres(nombres: string, apellidos: string): void {
+  if (!nombres || !apellidos) {
+    throw new AppError(
+      400,
+      "Nombres y apellidos no pueden estar vacíos ni contener solo caracteres no permitidos."
+    );
+  }
+  if (nombres.length < 2 || nombres.length > LIMITES.nombreMax) {
+    throw new AppError(400, "El nombre debe tener entre 2 y 60 caracteres.");
+  }
+  if (apellidos.length < 2 || apellidos.length > LIMITES.nombreMax) {
+    throw new AppError(400, "Los apellidos deben tener entre 2 y 60 caracteres.");
+  }
+}
+
 // ============================================================
 // REGISTRO PÚBLICO
 // Valida y limpia el body para POST /api/auth/register.
@@ -86,27 +102,8 @@ export function parseRegisterBody(body: unknown): RegisterInput {
   const emailLimpio = sanitizeEmail(email);
   // La contraseña NO se sanitiza (puede tener símbolos legítimos).
 
-  // 6. Nombres no vacíos tras sanitizar.
-  if (!nombresLimpio || !apellidosLimpio) {
-    throw new AppError(
-      400,
-      "Nombres y apellidos no pueden estar vacíos ni contener solo caracteres no permitidos."
-    );
-  }
-
-  // 7. Longitud de nombres.
-  if (nombresLimpio.length < 2 || nombresLimpio.length > 60) {
-    throw new AppError(
-      400,
-      "El nombre debe tener entre 2 y 60 caracteres."
-    );
-  }
-  if (apellidosLimpio.length < 2 || apellidosLimpio.length > 60) {
-    throw new AppError(
-      400,
-      "Los apellidos deben tener entre 2 y 60 caracteres."
-    );
-  }
+  // 6-7. Nombres no vacíos y con longitud válida.
+  validarNombres(nombresLimpio, apellidosLimpio);
 
   // 8. Validación de email.
   const emailCheck = validateEmail(emailLimpio);

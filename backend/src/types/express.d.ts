@@ -7,6 +7,8 @@ declare global {
     interface Request {
       userId?: string;
       userEmail?: string;
+      // Sesión (refresh_tokens.id) a la que pertenece el access token.
+      sessionId?: string;
       userRole?: TipoUsuario;
     }
   }

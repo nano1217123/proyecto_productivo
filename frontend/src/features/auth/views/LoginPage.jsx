@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { mensajeOAuth } from "../oauthMensajes";
 import AuthInput from "@/src/components/ui/AuthInput";
 import AuthSplitLayout, { AuthGoogleButton, AuthIcon } from "../components/AuthSplitLayout";
 import styles from "../components/authSplit.module.css";
@@ -39,13 +40,7 @@ function LoginForm() {
         }
       } catch { /* sin almacenamiento */ }
     }
-    if (oauthError === "cancelled") {
-      setError("Cancelaste el inicio de sesión con Google.");
-    } else if (oauthError === "invalid") {
-      setError("El enlace de Google no es válido.");
-    } else if (oauthError === "error") {
-      setError("No se pudo completar el inicio de sesión con Google.");
-    }
+    if (oauthError && oauthError !== "ok") setError(mensajeOAuth(oauthError));
   }, [searchParams, setError]);
 
   const recuperacion = new URLSearchParams();

@@ -3,7 +3,7 @@
 import { AuthIcon } from "@/src/features/auth/components/AuthSplitLayout";
 import styles from "@/src/features/auth/components/authSplit.module.css";
 
-export default function AuthInput({ label, id, type = "text", value, onChange, placeholder, required = true, autoComplete, ayuda, error, minLength, maxLength, icon, control, children }) {
+export default function AuthInput({ label, id, type = "text", value, onChange, placeholder, required = true, autoComplete, ayuda, error, minLength, maxLength, inputMode, icon, control, children }) {
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
@@ -19,6 +19,7 @@ export default function AuthInput({ label, id, type = "text", value, onChange, p
           autoComplete={autoComplete}
           minLength={minLength}
           maxLength={maxLength}
+          inputMode={inputMode}
           aria-invalid={error ? true : undefined}
           aria-describedby={[ayuda && `${id}-ayuda`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
         />
