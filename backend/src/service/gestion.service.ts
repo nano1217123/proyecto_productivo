@@ -15,8 +15,8 @@
 // Suscripciones personales: hoy no existe un mecanismo que determine si una
 // suscripción personal está activa (el webhook solo actualiza el intento de
 // pago). Por eso el cambio no se bloquea; la vista de la cuenta informa los
-// pagos personales aprobados. Ver BACKEND.md antes de habilitar este flujo
-// en una base compartida.
+// pagos personales aprobados. Ver «Cambio de rol y suscripciones
+// personales» en el README antes de habilitar el flujo en una base compartida.
 import { AppError } from "../errors/AppError.js";
 import { esSedeValida, SEDES } from "../lib/sedes.js";
 import { construirActividad, ventanaActividad, type ActividadSede } from "../lib/actividadSede.js";
