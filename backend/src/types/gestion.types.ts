@@ -22,7 +22,7 @@ export interface VistaCuenta {
   // Sedes que administra (admin_sedes).
   sedes_administradas: string[];
   // Pagos personales aprobados. Informativo: aún no existe un mecanismo de
-  // suscripción personal activa (ver BACKEND.md, «Cambio de rol y
+  // suscripción personal activa (ver README.md, «Cambio de rol y
   // suscripciones personales»).
   pagos_personales_aprobados: number;
 }

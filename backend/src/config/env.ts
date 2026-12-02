@@ -16,6 +16,7 @@ function parseTrustProxy(raw: string): boolean | number | string {
 
 const nodeEnv = process.env.NODE_ENV ?? "development";
 const clientOrigin = process.env.CLIENT_ORIGIN;
+const defaultFrontendUrl = nodeEnv === "production" ? clientOrigin : "http://localhost:3000";
 
 if (nodeEnv === "production" && !clientOrigin) {
   throw new Error(
@@ -41,7 +42,7 @@ export const env = {
   refreshTokenExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN ?? "7d",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   emailFrom: process.env.EMAIL_FROM ?? "onboarding@resend.dev",
-  frontendUrl: process.env.FRONTEND_URL ?? "http://localhost:3000",
+  frontendUrl: (process.env.FRONTEND_URL?.trim() || defaultFrontendUrl || "http://localhost:3000").replace(/\/+$/, ""),
   
   recaptchaSecretKey: process.env.RECAPTCHA_SECRET_KEY?.trim() || "",
   recaptchaMinScore,

@@ -1,14 +1,14 @@
 # Pruebas reproducibles de JJ GYM (ENTG-06). Los mismos comandos corren en
 # local: ver docs/pruebas.md.
-# Sin filtros por ruta: los tres checks se ejecutan en todo PR hacia dev, así
+# Sin filtros por ruta: los tres checks se ejecutan en todo PR hacia dev y main, así
 # que pueden marcarse como obligatorios sin quedar pendientes.
 name: Pruebas
 
 on:
   pull_request:
-    branches: [dev]
+    branches: [dev, main]
   push:
-    branches: [dev]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
