@@ -25,12 +25,14 @@ interface Token {
 }
 const tokens = new Map<string, Token>();
 const refreshToken = {
-  async findUnique({ where }: { where: { tokenHash: string } }) {
-    const token = tokens.get(where.tokenHash);
+  // El id de cada sesión coincide con su hash: se busca por cualquiera de los dos.
+  async findUnique({ where }: { where: { tokenHash?: string; id?: string } }) {
+    const token = tokens.get((where.tokenHash ?? where.id)!);
     return token ? { ...token } : null;
   },
   async create({ data }: { data: Omit<Token, "id" | "revoked"> }) {
     tokens.set(data.tokenHash, { ...data, id: data.tokenHash, revoked: false });
+    return { id: data.tokenHash };
   },
   async update({ where }: { where: { id: string } }) {
     tokens.get(where.id)!.revoked = true;
@@ -54,6 +56,8 @@ mock.module(new URL("../src/lib/prisma.ts", import.meta.url).href, {
         return users.find((user) => user.correo === where.correo || user.idusuario === where.idusuario) ?? null;
       },
       async update() {},
+      // Ninguna cuenta del fixture tiene identidad externa vinculada.
+      async findMany() { return []; },
     },
     refreshToken,
     $transaction: (operation: (tx: { refreshToken: typeof refreshToken; $queryRaw: () => Promise<void> }) => unknown) =>
@@ -120,6 +124,10 @@ for (const role of roles) {
     assert.equal(loggedOut.status, 200);
     assert.ok(loggedOut.headers.getSetCookie().every((c) => c.includes("Expires=Thu, 01 Jan 1970")));
     assert.equal((await post("/auth/refresh", cookie(renewed, "refresh_token"))).status, 401);
+    // El access token va ligado a su sesión: renovar o cerrar sesión lo corta
+    // al momento, aunque su firma y su vencimiento sigan siendo válidos.
+    assert.equal((await request("/perfil", { headers: access })).status, 401);
+    assert.equal((await request("/perfil", { headers: { cookie: cookie(renewed, "access_token") } })).status, 401);
   });
 }
 
@@ -130,7 +138,7 @@ test("un refresh vencido no renueva y un token solo admite una rotación concurr
   const hash = hashRefreshToken("expired");
   await repository.create("fixture", hash, expired);
   assert.equal((await post("/auth/refresh", "refresh_token=expired")).status, 401);
-  assert.equal(await repository.rotate(hash, "fixture", "unused", future), false);
+  assert.equal(await repository.rotate(hash, "fixture", "unused", future), null);
   const expiredAccess = jwt.sign({ sub: "cliente", email: "cliente@example.com" }, "fixture-secret", { expiresIn: -1 });
   assert.equal((await request("/perfil", { headers: { cookie: `access_token=${expiredAccess}` } })).status, 401);
   await repository.create("fixture", "valid", future);
@@ -138,10 +146,22 @@ test("un refresh vencido no renueva y un token solo admite una rotación concurr
     repository.rotate("valid", "fixture", "first", future),
     repository.rotate("valid", "fixture", "second", future),
   ]);
-  assert.deepEqual(results.sort(), [false, true]);
+  assert.deepEqual(results.map((id) => id !== null).sort(), [false, true]);
   assert.equal([...tokens.values()].filter((token) => ["first", "second"].includes(token.id)).length, 1);
 });
 
+
+test("un access token sin sesión (sid), de otra persona o de una sesión revocada no autoriza", async () => {
+  const legado = jwt.sign({ sub: "cliente", email: "cliente@example.com" }, "fixture-secret", { expiresIn: "15m" });
+  assert.equal((await request("/perfil", { headers: { cookie: `access_token=${legado}` } })).status, 401);
+  const futuro = new Date(Date.now() + 60_000);
+  await refreshToken.create({ data: { usuarioId: "cliente", tokenHash: "sesion-cliente", expiresAt: futuro } });
+  const firmar = (sub: string, sid: string) => jwt.sign({ sub, email: `${sub}@example.com`, sid }, "fixture-secret", { expiresIn: "15m" });
+  assert.equal((await request("/perfil", { headers: { cookie: `access_token=${firmar("cliente", "sesion-cliente")}` } })).status, 200);
+  assert.equal((await request("/perfil", { headers: { cookie: `access_token=${firmar("admin", "sesion-cliente")}` } })).status, 401);
+  tokens.get("sesion-cliente")!.revoked = true;
+  assert.equal((await request("/perfil", { headers: { cookie: `access_token=${firmar("cliente", "sesion-cliente")}` } })).status, 401);
+});
 
 test("las visitas sin cookie de renovación no agotan la cuota por IP", async () => {
   const responses = await Promise.all(Array.from({ length: 32 }, () => post("/auth/refresh", "")));
@@ -155,9 +175,10 @@ test("OAuth solo emite sesión con el correo verificado por el proveedor", async
   const before = tokens.size;
   await assert.rejects(oauthService.loginWithProfile(profile), { statusCode: 403 });
   assert.equal(tokens.size, before);
-  const result = await oauthService.loginWithProfile({ ...profile, emailVerified: true });
-  assert.equal(result.user.tipoUsuario, "cliente");
-  assert.equal(tokens.size, before + 1);
+  // El correo es de una cuenta con contraseña sin Google vinculado: no se
+  // vincula sola, su titular debe iniciar sesión y vincularlo.
+  await assert.rejects(oauthService.loginWithProfile({ ...profile, emailVerified: true }), { statusCode: 409, motivo: "vincular" });
+  assert.equal(tokens.size, before);
 });
 
 test("el callback OAuth elimina inmediatamente ambas cookies temporales", async () => {
@@ -192,4 +213,21 @@ test("el destino OAuth solo admite valores conocidos y se limpia en cada inicio"
       { redirect: "manual", headers: { cookie: `oauth_destino=${valor}` } });
     assert.equal(result.headers.get("location"), "https://frontend.example/login?oauth=cancelled");
   }
+});
+
+test("vincular Google exige una sesión activa al empezar y al volver", async () => {
+  const sinSesion = await request("/oauth/start?destino=vincular", { redirect: "manual" });
+  assert.equal(sinSesion.headers.get("location"), "https://frontend.example/login?oauth=sesion");
+  assert.ok(!sinSesion.headers.getSetCookie().some((c) => c.startsWith("oauth_state=") && !c.includes("Expires=Thu, 01 Jan 1970")));
+
+  await refreshToken.create({ data: { usuarioId: "cliente", tokenHash: "sesion-vincular", expiresAt: new Date(Date.now() + 60_000) } });
+  const acceso = jwt.sign({ sub: "cliente", email: "cliente@example.com", sid: "sesion-vincular" }, "fixture-secret", { expiresIn: "15m" });
+  const conSesion = await request("/oauth/start?destino=vincular", { redirect: "manual", headers: { cookie: `access_token=${acceso}` } });
+  assert.equal(conSesion.status, 302);
+  assert.ok(conSesion.headers.getSetCookie().some((c) => c.startsWith("oauth_destino=vincular;")));
+
+  // Al volver sin sesión (p. ej. se cerró entretanto) no se vincula nada.
+  const vuelta = await request("/oauth/callback?code=x&state=s", { redirect: "manual",
+    headers: { cookie: "oauth_destino=vincular; oauth_state=s; oauth_pkce=v" } });
+  assert.equal(vuelta.headers.get("location"), "https://frontend.example/dashboard/perfil?oauth=sesion");
 });

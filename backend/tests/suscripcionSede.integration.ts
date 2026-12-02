@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { after, before, test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
+import { crearSesiones } from "./helpers/sesionPrueba.js";
 
 const database = new URL(process.env.JJGYM_SUSCRIPCIONES_TEST_DATABASE ?? "");
 assert.equal(database.hostname, "127.0.0.1");
@@ -81,6 +82,7 @@ neonConfig.wsProxy = (host, port) => `${host}:${port}`;
 const { default: app } = await import("../src/app.js");
 const { prisma } = await import("../src/lib/prisma.js");
 const { signAccessToken } = await import("../src/lib/tokens.js");
+const acceso = crearSesiones(prisma, signAccessToken);
 const { calcularChecksumEvento } = await import("../src/lib/wompi.js");
 const { sumarMesCalendario, diaDelMesEnColombia } = await import("../src/lib/suscripcionSede.js");
 
@@ -110,7 +112,7 @@ async function api(method: string, path: string, cuenta: Cuenta | null, body?: u
   const r = await fetch(base + path, {
     method,
     headers: {
-      ...(id ? { Cookie: `access_token=${signAccessToken({ sub: id, email: `${id}@example.test` })}` } : {}),
+      ...(id ? { Cookie: `access_token=${await acceso(id, `${id}@example.test`)}` } : {}),
       "Content-Type": "application/json", ...headers,
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -830,7 +832,7 @@ test("registro de pagos y vigencias (solo super_admin): quién pagó, «Prueba»
   // Exportaciones auditadas (tipo «pagos»).
   const auditoria = () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM auditoria_reportes WHERE tipo_reporte = 'pagos' AND evento = 'archivo_generado'`;
   const antes = Number((await auditoria())[0].n);
-  const csv = await fetch(`${base}/reportes/pagos/registro.csv?gym=${SEDE_B}`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.superAdmin, email: "x@example.test" })}` } });
+  const csv = await fetch(`${base}/reportes/pagos/registro.csv?gym=${SEDE_B}`, { headers: { Cookie: `access_token=${await acceso(cuentas.superAdmin, "x@example.test")}` } });
   assert.equal(csv.status, 200);
   assert.match(csv.headers.get("content-type") ?? "", /^text\/csv/);
   const bytes = Buffer.from(await csv.arrayBuffer());
@@ -839,12 +841,12 @@ test("registro de pagos y vigencias (solo super_admin): quién pagó, «Prueba»
   assert.match(texto, /^fecha_utc,sede,pagador,correo_pagador,rol_pagador,valor_cop,moneda,estado,tipo,referencia,vigencia_concedida_hasta_utc\r\n/);
   assert.match(texto, new RegExp(`"${aprobadoB.referencia}"`));
   assert.match(texto, /"Prueba"/);
-  const pdf = await fetch(`${base}/reportes/pagos/registro.pdf`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.superAdmin, email: "x@example.test" })}` } });
+  const pdf = await fetch(`${base}/reportes/pagos/registro.pdf`, { headers: { Cookie: `access_token=${await acceso(cuentas.superAdmin, "x@example.test")}` } });
   assert.equal(pdf.status, 200);
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(Number((await auditoria())[0].n), antes + 2, "cada exportación queda auditada");
-  const exportAdmin = await fetch(`${base}/reportes/pagos/registro.csv`, { headers: { Cookie: `access_token=${signAccessToken({ sub: cuentas.adminB, email: "x@example.test" })}` } });
+  const exportAdmin = await fetch(`${base}/reportes/pagos/registro.csv`, { headers: { Cookie: `access_token=${await acceso(cuentas.adminB, "x@example.test")}` } });
   assert.equal(exportAdmin.status, 403);
 
   // Consultar el registro no crea ni concilia pagos.

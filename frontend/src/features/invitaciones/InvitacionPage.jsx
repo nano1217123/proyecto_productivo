@@ -8,16 +8,12 @@ import { AuthGoogleButton } from "@/src/features/auth/components/AuthSplitLayout
 import { guardarInvitacionOAuth, tomarInvitacionOAuth, useInvitacionPendiente } from "./InvitacionContext";
 import { http } from "@/src/lib/api/httpClient";
 import styles from "./invitacion.module.css";
+import { mensajeOAuth } from "@/src/features/auth/oauthMensajes";
 
 const fecha = new Intl.DateTimeFormat("es-CO", {
   dateStyle: "long", timeStyle: "short", timeZone: "America/Bogota",
 });
 
-const erroresGoogle = {
-  cancelled: "Cancelaste el acceso con Google. Puedes intentarlo de nuevo.",
-  invalid: "El acceso con Google expiró o no es válido. Inténtalo de nuevo.",
-  error: "No se pudo completar el acceso con Google. Inténtalo de nuevo.",
-};
 
 function mensaje(error) {
   if (error.status === 401) return "Tu sesión terminó. Inicia sesión para continuar.";
@@ -71,7 +67,7 @@ export default function InvitacionPage() {
       if (oauth && oauth !== "ok") {
         url.searchParams.delete("oauth");
         window.history.replaceState(window.history.state, "", url);
-        setError(erroresGoogle[oauth] ?? erroresGoogle.error);
+        setError(mensajeOAuth(oauth));
       }
       const inicial = codigoEnlace ?? (contextoLeido.current ? null : codigoPendiente ?? codigoGoogle);
       contextoLeido.current = true;

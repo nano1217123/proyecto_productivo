@@ -12,7 +12,7 @@
 //   jjgym.pruebas.ejecucion=<id>, y nombres con ese <id>. Al terminar (bien,
 //   con fallos o interrumpida con Ctrl+C, Ctrl+Break, SIGTERM o SIGHUP, también
 //   durante la preparación) elimina solo los suyos.
-// - Es estricta: deben ejecutarse las 8 suites esperadas, cada una con más de
+// - Es estricta: deben ejecutarse las 9 suites esperadas, cada una con más de
 //   cero casos y sin casos omitidos. Lo contrario es un fallo que se nombra.
 //
 // Requisito único: Docker (también en GitHub Actions). No hay modo reducido.
@@ -40,6 +40,7 @@ const SUITES_CON_BASE = [
   ["ejercicioImagen.integration.ts", "JJGYM_IMAGENES_TEST_DATABASE", "jjgym_imagenes_test"],
   ["invitacionCliente.postgres.integration.ts", "JJGYM_INVITACIONES_TEST_DATABASE", "jjgym_invitaciones_test"],
   ["suscripcionSede.integration.ts", "JJGYM_SUSCRIPCIONES_TEST_DATABASE", "jjgym_suscripciones_test"],
+  ["cuenta.postgres.integration.ts", "JJGYM_CUENTA_TEST_DATABASE", "jjgym_cuenta_test"],
 ];
 // Suites que reciben su propio contenedor (ver scripts/metricas/README.md).
 const SUITES_CON_CONTENEDOR = ["particular.postgres.integration.ts", "particular.expansion.integration.ts"];

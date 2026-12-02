@@ -15,7 +15,7 @@ import SuperReports from "./SuperReports";
 import SuperReviews, { SuperOwnReviews } from "./SuperReviews";
 import SuperClients from "./SuperClients";
 import SuperAdministrators from "./SuperAdministrators";
-import SuperHome, { SuperProfile } from "./SuperHome";
+import SuperHome from "./SuperHome";
 
 function renderWorkspace(context, children) {
   if (context.global) {
@@ -27,7 +27,6 @@ function renderWorkspace(context, children) {
       const site = context.params.get("sede");
       return <SuperClients key={site ?? ""} catalog={context.catalog} initialSite={site} />;
     }
-    if (context.path === "/dashboard" && context.section === "perfil") return <SuperProfile {...context} />;
     if (context.path === "/dashboard" && context.section === "imagenes") return <AdminImages global />;
     if (context.path === "/dashboard/resenas") {
       return context.params.get("vista") === "propias" ? <SuperOwnReviews catalog={context.catalog} /> : <SuperReviews catalog={context.catalog} />;

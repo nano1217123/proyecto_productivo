@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createConnection } from "node:net";
 import { after, test } from "node:test";
 import { neonConfig } from "@neondatabase/serverless";
+import { crearSesiones } from "./helpers/sesionPrueba.js";
 
 const database = new URL(process.env.JJGYM_INVITACIONES_TEST_DATABASE ?? "");
 assert.equal(database.protocol, "postgresql:");
@@ -38,6 +39,7 @@ neonConfig.wsProxy = (host, port) => `${host}:${port}`;
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { signAccessToken } = await import("../src/lib/tokens.js");
+const acceso = crearSesiones(prisma, signAccessToken);
 const { default: app } = await import("../src/app.js");
 const server = app.listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -62,7 +64,7 @@ async function crearCuenta(tipoUsuario: string, opciones: {
     adminSedes: opciones.administra ? { create: { gymSlug: opciones.administra } } : undefined,
     miembroSede: opciones.miembro ? { create: { gymSlug: opciones.miembro } } : undefined,
   } });
-  const cookie = `access_token=${signAccessToken({ sub: idusuario, email: correo })}`;
+  const cookie = `access_token=${await acceso(idusuario, correo)}`;
   return { idusuario, cookie };
 }
 

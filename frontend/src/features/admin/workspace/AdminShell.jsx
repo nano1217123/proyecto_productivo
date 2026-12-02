@@ -23,7 +23,10 @@ const groups = [
     // Catálogo global: los cambios de imágenes se ven en todas las sedes.
     ["imagenes", "Imágenes de ejercicios", "training", base + "?seccion=imagenes"],
   ]],
-  ["Cuenta", [["suscripcion", "Suscripción y pagos", "card", base + "?seccion=suscripcion"]]],
+  ["Cuenta", [
+    ["suscripcion", "Suscripción y pagos", "card", base + "?seccion=suscripcion"],
+    ["perfil", "Mi perfil", "person", base + "/perfil"],
+  ]],
 ];
 // El catálogo de ejercicios (y sus imágenes) es global: lo ven todas las sedes.
 // El super_admin lo gestiona desde «Plataforma» y el admin desde «Gimnasio».
@@ -36,7 +39,7 @@ export const globalGroups = [
     ["reportes", "Reportes", "trend", base + "/reportes"],
   ]],
   ["Plataforma", [["imagenes", "Catálogo de ejercicios", "training", base + "?seccion=imagenes"]]],
-  ["Cuenta", [["perfil", "Perfil", "person", base + "?seccion=perfil"]]],
+  ["Cuenta", [["perfil", "Mi perfil", "person", base + "/perfil"]]],
 ];
 
 function GymShell({ profile, children }) {
@@ -129,7 +132,7 @@ function GymShell({ profile, children }) {
       <Link href={base} className="gym-brand"><img src="/landing/icon.svg" alt="" width="32" height="32" /> J&amp;J GYM</Link>
       <div className="gym-site"><HomeIcon name={global ? "globe" : "house"} /><div><small>{global ? "Control global" : "Sede activa"}</small>{picker || <strong>{global ? role : name || "Sin sede asignada"}</strong>}</div></div>
       {navigation()}
-      <div className="gym-side-account"><strong>{person}</strong><small>{role}</small>{exit}{exitError}</div>
+      <div className="gym-side-account"><Link href={base + "/perfil"} className="gym-side-person" aria-label={`Mi perfil: ${person}`}><strong>{person}</strong></Link><small>{role}</small>{exit}{exitError}</div>
     </aside>
     <div className="gym-body">
       <header className="gym-topbar">
@@ -143,7 +146,7 @@ function GymShell({ profile, children }) {
           <span className={picker ? "gym-site-label gym-desktop-site" : "gym-site-label"}>{global ? <span className="gym-pill">Alcance global</span> : name || "Sin sede asignada"}</span>
           <details className="gym-account" onKeyDown={closeDetailsOnEscape}>
             <summary aria-label={`Cuenta de ${person}`}><span className="gym-avatar">{initials(person)}</span><span>{global ? role : person}</span></summary>
-            <div><strong>{person}</strong><small>{role}</small>{global && <Link className="gym-button" href={base + "?seccion=perfil"} onClick={event => { event.currentTarget.closest("details").open = false; }}>Perfil</Link>}{exit}{exitError}</div>
+            <div><strong>{person}</strong><small>{role}</small><Link className="gym-button" href={base + "/perfil"} onClick={event => { event.currentTarget.closest("details").open = false; }}><HomeIcon name="person" />Mi perfil</Link>{exit}{exitError}</div>
           </details>
         </div>
       </header>

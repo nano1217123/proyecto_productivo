@@ -71,7 +71,7 @@ jobs:
         run: npx prisma generate --config prisma7.config.ts
       - name: Descargar la imagen de PostgreSQL
         run: docker pull postgres:18
-      - name: Pruebas de integración (8 suites obligatorias, solo bases desechables)
+      - name: Pruebas de integración (9 suites obligatorias, solo bases desechables)
         run: npm run test:integration
 
   frontend:

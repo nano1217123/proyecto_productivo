@@ -10,14 +10,26 @@ export interface RefreshTokenRow {
 
 export function createRefreshTokensRepository(db: typeof prisma = prisma) {
   return {
+    // Crea la sesión y devuelve su id (va en el access token como sid).
     async create(
       usuarioId: string,
       tokenHash: string,
       expiresAt: Date
-    ): Promise<void> {
-      await db.refreshToken.create({
+    ): Promise<string> {
+      const fila = await db.refreshToken.create({
         data: { usuarioId, tokenHash, expiresAt },
+        select: { id: true },
       });
+      return fila.id;
+    },
+
+    // true si la sesión existe, es de ese usuario, no está revocada ni vencida.
+    async isActive(id: string, usuarioId: string): Promise<boolean> {
+      const fila = await db.refreshToken.findUnique({
+        where: { id },
+        select: { usuarioId: true, revoked: true, expiresAt: true },
+      });
+      return !!fila && fila.usuarioId === usuarioId && !fila.revoked && fila.expiresAt.getTime() > Date.now();
     },
 
     async findByHash(tokenHash: string): Promise<RefreshTokenRow | null> {
@@ -39,24 +51,26 @@ export function createRefreshTokensRepository(db: typeof prisma = prisma) {
       }), db);
     },
 
-    // Revoca el token usado y crea el nuevo, de forma atómica.
+    // Revoca el token usado y crea el nuevo, de forma atómica. Devuelve el id
+    // de la sesión nueva, o null si el token ya no estaba vigente.
     async rotate(
       oldId: string,
       usuarioId: string,
       newHash: string,
       expiresAt: Date
-    ): Promise<boolean> {
+    ): Promise<string | null> {
       return usuarioTransaction(usuarioId, async (tx) => {
         const { count } = await tx.refreshToken.updateMany({
           where: { id: oldId, usuarioId, revoked: false, expiresAt: { gt: new Date() } },
           data: { revoked: true },
         });
-        if (count === 0) return false;
+        if (count === 0) return null;
 
-        await tx.refreshToken.create({
+        const nueva = await tx.refreshToken.create({
           data: { usuarioId, tokenHash: newHash, expiresAt },
+          select: { id: true },
         });
-        return true;
+        return nueva.id;
       }, db);
     },
   };

@@ -48,7 +48,7 @@ Lo hace `scripts/pruebas/integracion.mjs`:
 1. **Genera un identificador de ejecución** (por ejemplo `mx3n7qap-e466a2d0`) y lo imprime en cada línea: `[pruebas <id>]`.
 2. **Comprueba las suites.** Los archivos `tests/*.integration.ts` deben coincidir exactamente con las 8 esperadas. Si falta una, o si hay una nueva que el lanzador no conoce, falla y la nombra antes de levantar nada.
 3. **Levanta su propio PostgreSQL desechable:** un contenedor `postgres:18` llamado `jjgym-pruebas-<id>`, publicado solo en `127.0.0.1` con un puerto aleatorio y credenciales aleatorias. Espera a que `pg_isready` responda dentro del contenedor y además comprueba la conexión **desde el host** (`SELECT 1` con el mismo Prisma que migra), con hasta 10 intentos separados por 1 s. Así no falla si el reenvío del puerto de Docker tarda. Lo mismo hace con los contenedores de métricas.
-4. **Crea dentro una base por suite**, con `CREATE DATABASE` y sin borrar nada antes: `jjgym_session_test`, `jjgym_training_test`, `jjgym_nutrition_test`, `jjgym_imagenes_test`, `jjgym_invitaciones_test` y `jjgym_suscripciones_test`. Las deja en zona GMT, como Neon, y les aplica **todas las migraciones del repositorio** con `prisma migrate deploy`.
+4. **Crea dentro una base por suite**, con `CREATE DATABASE` y sin borrar nada antes: `jjgym_session_test`, `jjgym_training_test`, `jjgym_nutrition_test`, `jjgym_imagenes_test`, `jjgym_invitaciones_test`, `jjgym_suscripciones_test` y `jjgym_cuenta_test`. Las deja en zona GMT, como Neon, y les aplica **todas las migraciones del repositorio** con `prisma migrate deploy`.
 5. **Ejecuta cada suite por separado** (`--test-concurrency=1`) con su variable `JJGYM_*_TEST_DATABASE`.
 6. **Levanta un contenedor propio para cada suite de métricas** (`particular.postgres` y `particular.expansion`), con las etiquetas que exigen (ver `scripts/metricas/README.md`) y nombres con el `<id>`.
 7. **Imprime el resumen** y elimina sus contenedores.
@@ -76,7 +76,7 @@ Nombres: `jjgym-pruebas-<id>`, `jjgym-pruebas-<id>-metricas` y `jjgym-metricas-e
 | Todo pasa | Código 0 | Elimina sus contenedores |
 | Una suite falla, ejecuta cero casos u omite casos (`skip`, `todo` o cancelados) | Código 1. El resumen marca la suite con ✖ y el motivo; las demás suites se ejecutan igual | Elimina sus contenedores |
 | Falta una suite esperada, o hay una nueva sin registrar | Código 1 antes de levantar nada | Nada que limpiar |
-| Docker no está disponible | Código 1; nombra las 8 suites que no se ejecutaron | Nada que limpiar |
+| Docker no está disponible | Código 1; nombra las 9 suites que no se ejecutaron | Nada que limpiar |
 | Falla la creación de una base o una migración | Código 1 con la salida de Prisma | Elimina sus contenedores |
 | Interrupción normal: Ctrl+C (`SIGINT`), Ctrl+Break en Windows (`SIGBREAK`), `SIGTERM` o `SIGHUP`, **también durante la preparación** (creación del contenedor, espera, migraciones) | Detiene el paso o la suite en curso. Código 130, 149, 143 o 129 | Elimina sus contenedores, incluido uno que se estuviera creando en ese momento |
 | El PostgreSQL no acepta conexiones desde el host tras 10 intentos | Código 1 con el último error de conexión | Elimina sus contenedores |
@@ -99,7 +99,7 @@ Todos los pasos (Docker, Prisma y las suites) son procesos hijo **asíncronos**:
 
 ### Modo de ejecución
 
-Hay **un solo modo**, el completo, y es igual en local y en la CI: las 8 suites son obligatorias y cada una debe ejecutar al menos un caso, sin casos omitidos. El total de casos no se fija: crece cuando una suite agrega pruebas (por ejemplo, el #65 lleva `suscripcionSede` de 18 a 19 casos). No existe un modo reducido. Sin Docker, el comando falla e indica qué suites quedaron sin ejecutar.
+Hay **un solo modo**, el completo, y es igual en local y en la CI: las 9 suites son obligatorias y cada una debe ejecutar al menos un caso, sin casos omitidos. El total de casos no se fija: crece cuando una suite agrega pruebas (por ejemplo, el #65 lleva `suscripcionSede` de 18 a 19 casos). No existe un modo reducido. Sin Docker, el comando falla e indica qué suites quedaron sin ejecutar.
 
 Los servicios externos no se contactan:
 - **Wompi:** las suites usan un servidor HTTP local que lo simula y llaves `pub_test_…` ficticias.
@@ -112,7 +112,7 @@ Workflow «Pruebas». Corre en todo PR hacia `dev`, en cada push a `dev` y a man
 | Check | Qué ejecuta |
 | --- | --- |
 | `Backend · tipos y unitarias` | `npm ci`, `prisma generate`, `npm run typecheck`, `npm run test:unit` |
-| `Backend · integración (PostgreSQL)` | `docker pull postgres:18` y `npm run test:integration`. El lanzador levanta su propio PostgreSQL desechable y exige las 8 suites (sin servicio compartido) |
+| `Backend · integración (PostgreSQL)` | `docker pull postgres:18` y `npm run test:integration`. El lanzador levanta su propio PostgreSQL desechable y exige las 9 suites (sin servicio compartido) |
 | `Frontend · unitarias` | `npm ci`, `npm test` |
 
 La CI solo migra sus bases temporales. Las migraciones de Neon las aplica su encargado. Los checks obligatorios de `dev` los configura el equipo después de verlos en verde.

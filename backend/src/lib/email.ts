@@ -89,3 +89,48 @@ export async function sendPasswordResetEmail(
     return false;
   }
 }
+
+// Envía el código para confirmar un correo nuevo desde «Mi perfil».
+// Sin RESEND_API_KEY: en desarrollo imprime el código en consola, como el
+// registro; en producción devuelve false.
+export async function sendEmailChangeCode(
+  to: string,
+  nombres: string,
+  code: string
+): Promise<boolean> {
+  if (!env.resendApiKey) {
+    if (!env.isProduction) {
+      console.log(`[DEV] Código de cambio de correo para ${to}: ${code}`);
+      return true;
+    }
+    console.error("[cuenta.cambio_correo.email] envio_desactivado");
+    return false;
+  }
+
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: env.emailFrom,
+        to,
+        subject: "Confirma tu nuevo correo",
+        html: `<p>Hola ${nombres},</p>
+<p>Recibimos una solicitud para usar este correo en tu cuenta de J&amp;J GYM.</p>
+<p>Tu código es: <strong style="font-size:20px">${code}</strong></p>
+<p>Expira en ${OTP_TTL_MINUTES} minutos. Si no lo solicitaste, ignora este mensaje: tu cuenta no cambiará.</p>`,
+      }),
+    });
+
+    if (!response.ok) {
+      console.error("[cuenta.cambio_correo.email] rechazo_del_proveedor", response.status);
+    }
+    return response.ok;
+  } catch {
+    console.error("[cuenta.cambio_correo.email] error_de_transporte");
+    return false;
+  }
+}
