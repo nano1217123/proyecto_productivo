@@ -90,6 +90,9 @@ function LoginForm() {
       </form>
 
       <AuthGoogleButton onClick={() => loginWithGoogle(gym)} />
+      <p className={styles.legal}>
+        Si continúas con Google, aceptas los <Link href="/terminos" target="_blank">Términos y condiciones</Link> y la <Link href="/privacidad" target="_blank">Política de privacidad</Link>.
+      </p>
       <p className={styles.footer}>¿No tienes cuenta? <Link href={gym ? `/register?gym=${encodeURIComponent(gym)}` : "/register"}>Regístrate</Link></p>
     </>
   );

@@ -195,6 +195,11 @@
 .layout a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .layout :is(a, button, input):focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .recovery { display: block; width: fit-content; margin: 8px 0 0 auto; font-size: .875rem; }
+.consent { display: flex; align-items: flex-start; gap: 10px; font-size: .875rem; line-height: 1.5; color: var(--muted); cursor: pointer; }
+.consent input { flex-shrink: 0; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--green); cursor: pointer; }
+.consent a, .legal a { color: var(--lime); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.legal { margin: 14px 0 0; text-align: center; font-size: .8125rem; line-height: 1.5; color: var(--muted); }
+
 .footer { margin: 18px 0 0; text-align: center; font-size: .875rem; color: var(--muted); }
 .footer a { font-weight: 700; }
 

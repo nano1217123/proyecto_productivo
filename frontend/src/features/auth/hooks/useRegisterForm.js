@@ -12,6 +12,7 @@ export function useRegisterForm(gym, conInvitacion) {
     email: "",
     password: "",
     confirmPassword: "",
+    aceptaTerminos: false,
   });
   const [errorConfirmacion, setErrorConfirmacion] = useState("");
   const [error, setError] = useState("");
@@ -29,6 +30,12 @@ export function useRegisterForm(gym, conInvitacion) {
     if (form.password !== form.confirmPassword) {
       setErrorConfirmacion("Las contraseñas no coinciden.");
       e.currentTarget.elements.namedItem("confirmPassword")?.focus();
+      return;
+    }
+
+    if (!form.aceptaTerminos) {
+      setError("Debes aceptar los Términos y condiciones y la Política de privacidad para crear la cuenta.");
+      e.currentTarget.elements.namedItem("aceptaTerminos")?.focus();
       return;
     }
 

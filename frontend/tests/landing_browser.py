@@ -121,6 +121,11 @@ def verify_routes():
         page = request(SITE + path).decode()
         assert "noindex, nofollow" in page
         assert f"<title>{title} | J&amp;J GYM</title>" in page
+    for path, title in {"/terminos": "Términos y condiciones",
+                        "/privacidad": "Política de tratamiento de datos personales"}.items():
+        page = request(SITE + path).decode()
+        assert "index, follow" in page and f"<title>{title} | J&amp;J GYM</title>" in page, path
+        assert 'href="/terminos"' in page and 'href="/privacidad"' in page, path
     for path in ("/dashboard", "/dashboard/pagos", "/dashboard/nutricion"):
         html_protegido = request(SITE + path)
         assert b"noindex, nofollow" in html_protegido
@@ -258,6 +263,7 @@ def verify_browser(resources):
     for selector, value in {"#nombres": "Alex", "#apellidos": "Demo", "#email": "demo@example.com",
                             "#password": "ClaveDemo123", "#confirmPassword": "ClaveDemo123"}.items():
         fill(selector, value)
+    keys("#aceptaTerminos", "\ue00d")
     keys("form button[type=submit]", "\ue007")
     wait(lambda: js("return location.pathname === '/verify-otp' && new URLSearchParams(location.search).get('gym') === 'jj-poblado'"))
 

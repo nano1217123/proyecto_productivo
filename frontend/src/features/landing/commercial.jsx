@@ -1,6 +1,7 @@
 import { formatearUsd, nombrePeriodo } from "@/src/features/payments/lib/payments";
 import { faq, navigation, plans } from "./content.mjs";
 import { Brand, Icon, SectionHeading } from "./elements";
+import { ENLACES_LEGALES } from "../legal/content.mjs";
 import BMICalculator from "./bmi-calculator";
 
 const steps = [
@@ -88,12 +89,16 @@ export function LandingFooter() {
       <div className="ll-footer-grid">
         <Brand />
         <nav aria-label="Plataforma"><h2>Plataforma</h2>
-          {navigation.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
-          <a href="#preguntas">Preguntas frecuentes</a>
+          {/* Rutas absolutas: el pie también se usa en las páginas legales. */}
+          {navigation.map(([href, label]) => <a key={href} href={`/${href}`}>{label}</a>)}
+          <a href="/#preguntas">Preguntas frecuentes</a>
         </nav>
         <nav aria-label="Cuenta"><h2>Cuenta</h2>
           <a href="/login">Iniciar sesión</a>
           <a href="/register">Crear cuenta</a>
+        </nav>
+        <nav aria-label="Legal"><h2>Legal</h2>
+          {ENLACES_LEGALES.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
         </nav>
       </div>
       <p className="ll-copyright">© {new Date().getUTCFullYear()} J&amp;J GYM</p>

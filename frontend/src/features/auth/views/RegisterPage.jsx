@@ -49,6 +49,13 @@ function RegisterForm() {
           <AuthInput label="Contraseña" ayuda="De 8 a 30 caracteres, con al menos una mayúscula y un número." minLength={8} maxLength={30} autoComplete="new-password" id="password" type="password" value={form.password} onChange={(e) => handleChange("password", e.target.value)} icon="lock" />
           <AuthInput label="Confirmar contraseña" error={errorConfirmacion} autoComplete="new-password" id="confirmPassword" type="password" value={form.confirmPassword} onChange={(e) => handleChange("confirmPassword", e.target.value)} icon="lock" />
 
+          <label className={styles.consent}>
+            <input type="checkbox" id="aceptaTerminos" name="aceptaTerminos" required checked={form.aceptaTerminos} onChange={(e) => handleChange("aceptaTerminos", e.target.checked)} />
+            <span>
+              Acepto los <Link href="/terminos" target="_blank">Términos y condiciones</Link> y autorizo el tratamiento de mis datos personales, incluidos los datos de salud que decida registrar, según la <Link href="/privacidad" target="_blank">Política de privacidad</Link>.
+            </span>
+          </label>
+
           <button className={styles.primary} type="submit" aria-busy={submitting} disabled={submitting}>
             {submitting ? "Creando cuenta..." : <>Crear cuenta <AuthIcon name="arrow" /></>}
           </button>
@@ -71,6 +78,12 @@ function RegisterForm() {
           </Link>
           <AuthGoogleButton onClick={() => loginWithGoogle(gym)} />
         </>
+      )}
+
+      {!(conInvitacion && !sedeInvitada) && (
+        <p className={styles.legal}>
+          Si continúas con Google, aceptas los <Link href="/terminos" target="_blank">Términos y condiciones</Link> y la <Link href="/privacidad" target="_blank">Política de privacidad</Link>.
+        </p>
       )}
 
       <p className={styles.footer}>
