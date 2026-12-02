@@ -384,6 +384,8 @@ with ExitStack() as resources:
     wait_for(lambda: js("return !!document.querySelector('.recharts-line-dot')"), "Punto de peso")
     click("Seguimiento corporal")
     has("Historial de peso")
+    has("Calculadora de IMC")
+    has("24,65 kg/m²")
     wait_for(lambda: js("""
         const button = document.querySelector('.progress-list button');
         if (!button) return false; button.click(); return true;
@@ -392,6 +394,7 @@ with ExitStack() as resources:
     click("Guardar registro")
     has("Registro actualizado")
     has("76,25 kg")
+    has("24,9 kg/m²")
     wait_for(lambda: js("""
         const button = document.querySelector('.progress-list button:last-child');
         if (!button) return false; button.click(); return true;
@@ -400,6 +403,7 @@ with ExitStack() as resources:
     click("Eliminar registro")
     has("Registro eliminado")
     has("No hay registros de peso en este periodo")
+    has("Registra tu peso para calcular tu IMC")
     assert not weight_rows
     click("Rendimiento deportivo")
     has("Evolución por ejercicio")
@@ -420,4 +424,8 @@ with ExitStack() as resources:
     has("Servidor de prueba")
     has("Press de banca")
     has("175 cm")
+    mode = "client"
+    navigate("/dashboard/particular?gym=jj-poblado&vista=corporal#imc")
+    has("Calculadora de IMC")
+    has("Registra tu peso para calcular tu IMC")
     print("Mi progreso en Firefox: estados vacíos, barra lateral, altura, peso decimal y validación, gráfica, historial, edición, eliminación, periodos, récords, ejercicio y nutrición con fallo parcial.")

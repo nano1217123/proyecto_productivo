@@ -8,12 +8,46 @@ import { HomeIcon } from "@/src/features/dashboard/components/HomePanel";
 import { goals, grams } from "@/src/features/nutrition/components/labels";
 import { civilToday, minutes, timeLabel } from "@/src/features/training/hooks/historyDates";
 import { useHistoryRequest } from "@/src/features/training/hooks/useHistoryRequest";
+import { calculateBmi, getBmiStatus } from "@/src/lib/bmi";
 import { BodyDialog, WeightHistory, WeightOverview, weightDate, weightLabel } from "./BodyProgress";
 import { ActivityChart, ExercisePerformance, PersonalRecords, RequestState } from "./SportProgress";
 import { periods, progressApi, rangeFor } from "./progressApi";
 import "./progress.css";
 
 const views = { resumen: "Resumen", corporal: "Seguimiento corporal", rendimiento: "Rendimiento deportivo" };
+const bmiNumber = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
+
+function BmiCard({ weight, height }) {
+  const weightKg = weight.data?.ultimo?.pesoActualKg;
+  const heightCm = height.data?.alturaCm;
+  const bmi = calculateBmi(weightKg, heightCm);
+  let message;
+  if (weight.error || height.error) {
+    message = "No se pudo cargar el peso o la altura. Reintenta la consulta correspondiente.";
+  } else if (!weight.data || !height.data) {
+    message = "Cargando peso y altura…";
+  } else if (weightKg == null && heightCm == null) {
+    message = "Registra tu peso y completa la altura de tu perfil para calcular tu IMC.";
+  } else if (weightKg == null) {
+    message = "Registra tu peso para calcular tu IMC.";
+  } else if (heightCm == null) {
+    message = "Completa la altura de tu perfil para calcular tu IMC.";
+  } else if (bmi == null) {
+    message = "Revisa el peso y la altura registrados para calcular tu IMC.";
+  }
+
+  return <section className="progress-panel progress-bmi" id="imc" aria-labelledby="titulo-imc">
+    <h2 id="titulo-imc">Calculadora de IMC</h2>
+    <div aria-live="polite">
+      {message ? <p>{message}</p> : <>
+        <strong>{bmiNumber.format(bmi)} kg/m²</strong>
+        <p>{getBmiStatus(bmi).label}</p>
+        <p className="progress-muted">Último peso: {weightLabel(weightKg)} · Altura del perfil: {heightCm} cm</p>
+      </>}
+    </div>
+    <p className="progress-muted">El IMC es un indicador orientativo para adultos.</p>
+  </section>;
+}
 
 function Indicator({ icon, label, value, detail, record = false }) {
   return <div className={`progress-kpi${record ? " progress-record-title" : ""}`}>
@@ -121,6 +155,7 @@ function ProgressContent({ profile, params }) {
           }</RequestState>
           {view === "resumen" && <Link href={url("/particular", { vista: "corporal" })} scroll={false}>Consultar historial de peso →</Link>}
         </section>
+        {view === "corporal" && <BmiCard weight={weight} height={height} />}
         {view === "resumen" && <NutritionSummary result={nutrition} retry={() => refreshFood((value) => value + 1)} url={url} />}
       </div>
     </div>}

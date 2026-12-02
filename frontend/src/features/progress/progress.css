@@ -69,7 +69,7 @@
 .progress-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: .85rem; margin: .85rem 0; }
 .progress-stack { display: grid; gap: .85rem; align-content: start; }
 .progress-chart { width: 100%; min-width: 0; height: clamp(210px, 27vw, 300px); margin-top: .65rem; }
-.progress-latest > strong, .progress-nutrition strong { display: inline-block; font-size: 1.45rem; }
+.progress-latest > strong, .progress-nutrition strong, .progress-bmi strong { display: inline-block; font-size: 1.45rem; }
 .progress-latest > :is(a, button), .progress-nutrition > a { display: table; margin-top: .55rem; }
 .progress-empty { padding: 1.1rem 0; color: var(--muted); }
 .progress-feedback { margin-top: .8rem; border-left: 3px solid var(--green); }
