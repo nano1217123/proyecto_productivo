@@ -15,7 +15,10 @@ import "./nutrition.css";
 
 const sections = { overview: "Resumen", catalog: "Alimentos", history: "Historial", meals: "Ideas de comidas" };
 
-export default function NutritionPage({ gym, initialView = "overview" }) {
+export default function NutritionPage({ gym, modo, initialView = "overview" }) {
+  const progressParams = new URLSearchParams({ vista: "corporal" });
+  if (gym) progressParams.set("gym", gym);
+  if (modo === "casa") progressParams.set("modo", modo);
   const [view, setView] = useState(initialView);
   const [catalogMeal, setCatalogMeal] = useState(null);
   const [configure, setConfigure] = useState(false);
@@ -68,7 +71,9 @@ export default function NutritionPage({ gym, initialView = "overview" }) {
   return <main className="nut-shell nut-stack">
     <header className="nut-header">
       <div><Link href={`/dashboard${gym ? "?" + new URLSearchParams({ gym }) : ""}`}>← Panel principal</Link>
-        <h1>Mi nutrición</h1><p>Complementa tu entrenamiento.</p></div>
+        <h1>Mi nutrición</h1><p>Complementa tu entrenamiento.</p>
+        <Link href={`/dashboard/particular?${progressParams}#imc`}>Consultar mi IMC →</Link>
+      </div>
       {ready && <button className="nut-icon" aria-label={configure ? "Cerrar configuración" : "Configuración nutricional"} onClick={() => setConfigure(!configure)}>{configure ? "×" : "⚙"}</button>}
     </header>
     {(profileResult.loading || daily.loading) && <p role="status">Cargando información nutricional…</p>}
