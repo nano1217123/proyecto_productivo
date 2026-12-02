@@ -9,9 +9,10 @@ const grupos = await import("./muscleGroups.js");
 const { muscleGroups } = grupos.default?.muscleGroups ? grupos.default : grupos;
 const publico = new URL("../../../../public", import.meta.url);
 
-test("cada portada corresponde a un grupo real y su archivo WebP existe", () => {
+test("los 13 grupos de la pantalla tienen portada y cada archivo WebP existe", () => {
   const slugs = new Set(muscleGroups.map(({ slug }) => slug));
-  assert.deepEqual(Object.keys(GROUP_COVERS).sort(), ["biceps", "espalda", "hombros", "pecho", "triceps"]);
+  assert.equal(slugs.size, 13);
+  assert.deepEqual(Object.keys(GROUP_COVERS).sort(), [...slugs].sort(), "cada grupo debe tener su portada");
   for (const [slug, ruta] of Object.entries(GROUP_COVERS)) {
     assert.ok(slugs.has(slug), `${slug} no es un grupo de la pantalla`);
     assert.equal(ruta, `/images/grupos-musculares/${slug}.webp`);
@@ -19,11 +20,12 @@ test("cada portada corresponde a un grupo real y su archivo WebP existe", () => 
   }
 });
 
-test("los grupos con portada la usan con un velo oscuro; los demás conservan el fondo actual", () => {
-  const estilo = groupCoverStyle("pecho");
-  assert.match(estilo.backgroundImage, /^linear-gradient\(90deg.*linear-gradient\(0deg.*url\("\/images\/grupos-musculares\/pecho\.webp"\)$/);
-  assert.equal(estilo.backgroundSize, "cover");
-  for (const slug of ["brazos", "piernas", "muslos", "gluteos", "pantorrillas", "abdominales", "cintura", "espalda-baja", "no-existe"]) {
-    assert.equal(groupCoverStyle(slug), undefined, slug);
+test("cada portada se usa con el velo oscuro y la figura a la derecha; un grupo desconocido conserva el fondo actual", () => {
+  for (const slug of Object.keys(GROUP_COVERS)) {
+    const estilo = groupCoverStyle(slug);
+    assert.match(estilo.backgroundImage, new RegExp(`^linear-gradient\\(90deg.*linear-gradient\\(0deg.*url\\("/images/grupos-musculares/${slug}\\.webp"\\)$`), slug);
+    assert.equal(estilo.backgroundSize, "cover");
+    assert.equal(estilo.backgroundPosition, "right center");
   }
+  assert.equal(groupCoverStyle("no-existe"), undefined);
 });

@@ -8,6 +8,14 @@ export const GROUP_COVERS = {
   hombros: "/images/grupos-musculares/hombros.webp",
   biceps: "/images/grupos-musculares/biceps.webp",
   triceps: "/images/grupos-musculares/triceps.webp",
+  brazos: "/images/grupos-musculares/brazos.webp",
+  piernas: "/images/grupos-musculares/piernas.webp",
+  muslos: "/images/grupos-musculares/muslos.webp",
+  gluteos: "/images/grupos-musculares/gluteos.webp",
+  pantorrillas: "/images/grupos-musculares/pantorrillas.webp",
+  abdominales: "/images/grupos-musculares/abdominales.webp",
+  cintura: "/images/grupos-musculares/cintura.webp",
+  "espalda-baja": "/images/grupos-musculares/espalda-baja.webp",
 };
 
 // Degradado sobre la portada: refuerza el contraste solo donde van el número,
