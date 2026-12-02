@@ -1,87 +1,76 @@
-# Módulo de autenticación — Next.js + Node.js + Supabase
+# J&J Gym
 
-Registro con verificación por código de 6 dígitos, login, contraseñas
-cifradas (gestionadas por Supabase Auth), y una tabla `usuarios` con
-seguimiento de suscripción.
+Aplicación web para clientes, usuarios particulares y administradores de gimnasio. Permite registrar entrenamientos, crear rutinas, consultar el progreso y llevar un registro de nutrición. Los administradores gestionan clientes, invitaciones, membresías, reseñas y reportes por sede.
 
-## Requisitos previos (ya deberías tenerlos hechos)
+## Arquitectura
 
-1. Proyecto creado en [supabase.com](https://supabase.com).
-2. Tabla `usuarios` creada con el script SQL (ver `supabase-schema.sql`).
-3. SMTP personalizado conectado (ej. Resend) en Authentication → Emails.
-4. Plantilla "Confirm signup" editada para usar `{{ .Token }}` (código de
-   6 dígitos) en vez de `{{ .ConfirmationURL }}`.
+| Directorio | Contenido |
+| --- | --- |
+| [frontend](frontend/) | Next.js App Router y React. Las páginas llaman a `/api` en el mismo origen y Next.js reenvía las solicitudes a Express. |
+| [backend](backend/) | API Express en TypeScript. Prisma 7 conecta con PostgreSQL en Neon. |
+| [backend/prisma](backend/prisma/) | Esquema y migraciones de la base de datos. |
+| [docs](docs/) | Guías de pruebas, despliegue y módulos. |
 
-## 1. Backend
+## Inicio rápido
+
+Necesitas Node.js 24, npm y una base PostgreSQL de desarrollo aislada. Docker se usa para las pruebas de integración.
+
+Desde la raíz, crea los archivos de entorno a partir de las plantillas si todavía no existen.
+
+```bash
+cp -n backend/.env.example backend/.env
+cp -n frontend/.env.local.example frontend/.env.local
+```
+
+Completa las variables antes de iniciar la aplicación.
+
+| Archivo | Configuración |
+| --- | --- |
+| [backend/.env.example](backend/.env.example) | `DATABASE_URL` para Prisma Client y `DIRECT_URL` para la CLI, ambas de la misma base de desarrollo. Con Neon, usa la URL con pool para la aplicación y la URL directa para migraciones. El arranque requiere `JWT_SECRET`, las tres variables `GOOGLE_*` y las tres variables `CLOUDINARY_*` de la plantilla. |
+| [frontend/.env.local.example](frontend/.env.local.example) | `BACKEND_URL=http://localhost:4000` para desarrollo local. Si usas reCAPTCHA, configura `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` y su secreto correspondiente en el backend. |
+
+Para el correo de verificación y recuperación, configura `RESEND_API_KEY` y un `EMAIL_FROM` autorizado. Mantén los secretos en archivos locales ignorados por Git o en el gestor de secretos del servicio.
+
+En una terminal, instala y arranca el backend. Ejecuta la migración únicamente con las URLs de la base de desarrollo que acabas de preparar.
 
 ```bash
 cd backend
-npm install
-cp .env.example .env
-# Completa SUPABASE_URL y SUPABASE_SECRET_KEY con tus valores reales
+npm ci
+npx --no-install prisma generate --config prisma7.config.ts
+npx --no-install prisma migrate deploy --config prisma7.config.ts
 npm run dev
 ```
 
-## 2. Frontend
+En otra terminal, desde la raíz del repositorio, inicia el frontend.
 
 ```bash
 cd frontend
-npm install
-cp .env.local.example .env.local
-# Completa NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+npm ci
 npm run dev
 ```
 
-## 3. Flujo completo
+Abre [la aplicación](http://localhost:3000). La [API](http://localhost:4000/) responde con su estado HTTP en la raíz. Para trabajar con una rama de Neon ya preparada para pruebas, consulta la [guía de desarrollo en ensayo](backend/docs/desarrollo-ensayo.md).
 
-1. `/register` → el usuario ingresa nombres, apellidos, correo y
-   contraseña. Supabase crea el registro en `auth.users` (contraseña
-   cifrada automáticamente) y el trigger de la base de datos crea la
-   fila correspondiente en `public.usuarios`.
-2. Supabase envía un correo con un código de 6 dígitos.
-3. `/verify-otp` → el usuario ingresa el código. Se confirma su cuenta.
-4. `/login` → inicio de sesión normal con email + contraseña.
-5. `/dashboard` → muestra los datos del perfil, incluyendo si la
-   suscripción sigue activa según `tiempo_duracion_inscripcion`.
+## Pruebas y compilación
 
-## Por qué ya no hay bcrypt ni JWT manual
+| Dónde | Comando | Qué verifica |
+| --- | --- | --- |
+| `frontend` | `npm test` | Pruebas unitarias. |
+| `frontend` | `npm run build` | Compilación de Next.js. |
+| `backend` | `npm run typecheck && npm test` | Tipos y pruebas unitarias. |
+| `backend` | `npm run build` | Compila TypeScript a `dist/`. |
+| `backend` | `npm run test:integration` | Ejecuta las nueve suites de integración contra PostgreSQL desechable creado por el lanzador. Requiere Docker. |
 
-Supabase Auth (el servicio `auth.users`) ya hace esto internamente:
+Genera el cliente Prisma antes de compilar o probar el backend. Los mismos checks se ejecutan en GitHub Actions. [Guía de pruebas](docs/pruebas.md)
 
-- Cifra las contraseñas con un algoritmo seguro antes de guardarlas —
-  nunca las ves ni las tocas tú.
-- Genera y verifica el código de 6 dígitos.
-- Firma y valida los JWT de sesión.
-- Renueva la sesión automáticamente en el frontend (`supabase-js` lo
-  hace solo).
+## Operación y despliegue
 
-El backend Node.js ahora solo se usa para lógica adicional que
-necesite privilegios de administrador (ver `routes/perfil.routes.js`
-como ejemplo) — verifica el token de sesión con
-`supabaseAdmin.auth.getUser(token)`.
+El frontend se despliega en Vercel y la API en Render. Configura `BACKEND_URL` como el origen HTTPS del servicio de Render, sin el sufijo `/api`. En Render, usa el dominio público de la web en `CLIENT_ORIGIN` y `FRONTEND_URL`. Registra el callback de Google OAuth en ese mismo dominio bajo `/api/auth/oauth/google/callback`.
 
-## Sobre `tiempo_duracion_inscripcion`
+Antes de promover una versión, valida el respaldo y las migraciones en una rama de ensayo de Neon. La guía de lanzamiento incluye las variables por servicio, los comandos de compilación, el procedimiento de migración y la recuperación. [Guía de despliegue a producción](docs/despliegue-produccion.md)
 
-Es un campo tipo `interval` de PostgreSQL (ej. `30 days`). Representa
-cuánto dura la suscripción del usuario desde que se registró. Para
-saber si sigue activa:
+Wompi opera en Sandbox. Para el alta de un `super_admin` de desarrollo, consulta el [script de asignación](backend/scripts/asignar-super-admin.ts), limitado a la base local que valida el propio script.
 
-```
-activa = (tiempo_registrado + tiempo_duracion_inscripcion) > ahora()
-```
+### Cambio de rol y suscripciones personales
 
-Esto ya está calculado en `frontend/app/dashboard/page.jsx`. Si más
-adelante quieres renovar la suscripción manualmente, puedes actualizar
-`tiempo_registrado` a la fecha de renovación, o cambiar
-`tiempo_duracion_inscripcion` a un valor mayor.
-
-## Siguientes pasos sugeridos
-
-1. **Recuperar contraseña**: Supabase ya soporta
-   `supabase.auth.resetPasswordForEmail(email)` — se puede agregar una
-   página `/forgot-password` con el mismo patrón que `login`.
-2. **Tipos de usuario**: usa la columna `tipo_usuario` para mostrar u
-   ocultar funciones según el plan (ej. `'estandar'`, `'premium'`).
-3. **Panel de administrador**: usa `supabaseAdmin` en el backend para
-   listar todos los usuarios y gestionar sus suscripciones sin
-   restricciones de RLS.
+El webhook del plan particular actualiza el intento de pago. La vista previa de cuenta muestra `pagos_personales_aprobados` y actualmente permite cambiar de rol. Antes de habilitar el flujo con suscripciones personales activas en una base compartida, hay que definir e implementar qué ocurre con la vigencia o el reembolso al cambiar de rol. Las vigencias por sede están documentadas por separado. [Suscripciones de sede](backend/docs/suscripcion-sede.md)

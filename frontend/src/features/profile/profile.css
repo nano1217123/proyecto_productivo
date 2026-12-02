@@ -1,0 +1,89 @@
+/* «Mi perfil»: se muestra dentro del panel personal y del administrativo,
+   así que solo usa las variables globales (globals.css). */
+.perfil-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.4rem);
+  color: var(--ink);
+  display: grid;
+  gap: 20px;
+}
+.perfil-page, .perfil-page * { box-sizing: border-box; }
+.perfil-header h1 { margin: 0 0 6px; font-size: clamp(1.8rem, 3.4vw, 2.4rem); line-height: 1.1; }
+.perfil-header p { margin: 0; color: var(--muted); }
+
+.perfil-card {
+  margin: 0;
+  padding: clamp(18px, 3vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.perfil-card h2 { margin: 0 0 16px; font-size: 1.2rem; }
+.perfil-error { display: grid; gap: 12px; justify-items: start; }
+.perfil-error p { margin: 0; color: var(--danger); }
+
+.perfil-resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.perfil-resumen > div:not(.perfil-atajos) { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.perfil-resumen strong { font-size: 1.15rem; overflow-wrap: anywhere; }
+.perfil-resumen span { color: var(--muted); overflow-wrap: anywhere; }
+.perfil-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--green-soft);
+  color: var(--lime) !important;
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+.perfil-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.perfil-pill {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: .8125rem;
+  color: var(--ink) !important;
+}
+.perfil-atajos { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.perfil-form { display: grid; gap: 16px; }
+.perfil-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.perfil-dato { display: grid; gap: 2px; margin: 0 0 16px; }
+.perfil-dato span { color: var(--muted); font-size: .875rem; }
+.perfil-dato strong { overflow-wrap: anywhere; }
+.perfil-nota { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.perfil-nota a { color: var(--lime); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.perfil-nota strong { color: var(--ink); overflow-wrap: anywhere; }
+
+.perfil-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+.perfil-boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--green);
+  color: #17111d;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.perfil-boton:hover:not(:disabled) { background: var(--lime); }
+.perfil-boton:disabled { opacity: .55; cursor: not-allowed; }
+.perfil-boton-sec { border-color: #555950; background: transparent; color: var(--ink); }
+.perfil-boton-sec:hover:not(:disabled) { border-color: var(--green); background: var(--green-soft); }
+
+.perfil-aviso { margin: 0; padding: 10px 14px; border-radius: 10px; font-size: .9375rem; }
+.perfil-aviso-error { border: 1px solid #8a4848; background: #351b1b; color: var(--danger); }
+.perfil-aviso-ok { border: 1px solid #4a3a63; background: var(--green-soft); color: var(--lime); }
+
+@media (width < 560px) {
+  .perfil-dos { grid-template-columns: 1fr; }
+  .perfil-acciones .perfil-boton { flex: 1 1 100%; }
+}

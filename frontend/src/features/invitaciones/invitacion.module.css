@@ -1,0 +1,76 @@
+.pagina {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 8% 12%, #b56cff24, transparent 25rem),
+    linear-gradient(135deg, #10110f, #181a17 52%, #111310);
+}
+
+.tarjeta {
+  box-sizing: border-box;
+  width: min(100%, 450px);
+  padding: clamp(20px, 6vw, 34px);
+  border: 1px solid #383c35;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 22px 54px #0006;
+}
+
+.tarjeta h1 { margin: 0 0 20px; }
+.tarjeta h2 { margin: 0; }
+.tarjeta p { margin: 8px 0; color: var(--muted); }
+.tarjeta label { font-weight: 600; }
+.tarjeta strong { color: var(--ink); }
+
+.tarjeta form, .detalle { display: grid; gap: 10px; }
+.detalle { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.detalle p { margin: 0; }
+
+.tarjeta input:not([type="checkbox"]) {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #41463f;
+  border-radius: 10px;
+  background: #151714;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.tarjeta button, .tarjeta a {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--green);
+  color: #10110f;
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tarjeta button:hover:enabled, .tarjeta a:hover { background: var(--lime); }
+.tarjeta button:disabled { opacity: .6; cursor: not-allowed; }
+.confirmacion { display: flex; align-items: baseline; gap: 8px; }
+.confirmacion input { accent-color: var(--green); }
+.tarjeta .error { padding: 10px; border-radius: 8px; color: var(--danger); background: #351b1b; }
+
+/* Acceso con Google desde la invitación (mismo botón que login y registro). */
+.google { display: grid; }
+.google p { font-size: .85rem; }
+.tarjeta .google button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 48px;
+  border: 1px solid #555950;
+  background: transparent;
+  color: var(--ink);
+}
+.tarjeta .google button:hover:enabled { border-color: var(--green); background: var(--green-soft); }

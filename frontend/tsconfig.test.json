@@ -1,0 +1,11 @@
+{
+  "//": "Solo para las pruebas (npm test): tsx compila JSX y resuelve el alias @/ como Next. Next no lee este archivo.",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./*"] },
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  }
+}
